@@ -7,8 +7,8 @@ import { useEffect, useState } from "react";
 const GhostFibers = dynamic(() => import("./GhostFibers"), { ssr: false });
 
 const PALETTE = {
-  dark: { glowColor: "#38BDF8", secondaryColor: "#2DD4BF" },
-  light: { glowColor: "#036B92", secondaryColor: "#08776E" },
+  dark: { glowColor: "#38E0BC", secondaryColor: "#2DD4BF" },
+  light: { glowColor: "#087568", secondaryColor: "#08776E" },
 };
 
 export default function LoginBackdrop() {
