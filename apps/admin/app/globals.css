@@ -119,38 +119,61 @@ body {
 .campus-area { color: var(--muted); font-size: .6875rem; font-weight: 650; letter-spacing: .075em; text-transform: uppercase; border-inline-start: 1px solid var(--line); padding-inline-start: 12px; }
 .campus-main { padding: clamp(20px, 5vw, 64px) 16px; }
 .campus-main-signed { padding-block: clamp(16px, 4vw, 36px); }
+.campus-main-login { flex: 1; display: grid; place-items: center; }
+.campus-backdrop { position: fixed; inset: 0; z-index: -1; pointer-events: none; }
+.campus-shell-login { display: flex; flex-direction: column; }
+.campus-shell-login::before { content: none; }
+.campus-shell-login .campus-header { background: transparent; border-bottom-color: transparent; }
 .campus-login {
   display: grid;
-  gap: 28px;
-  width: min(100%, 27rem);
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  width: min(100%, 60rem);
   min-width: 0;
   margin-inline: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+@supports (backdrop-filter: blur(1px)) {
+  .campus-login {
+    background: color-mix(in srgb, var(--surface) 68%, transparent);
+    -webkit-backdrop-filter: blur(20px) saturate(1.2);
+    backdrop-filter: blur(20px) saturate(1.2);
+  }
 }
 .campus-intro {
-  padding-inline: 4px;
-  text-align: center;
+  display: grid;
+  align-content: center;
+  padding: clamp(24px, 4vw, 48px);
+  border-inline-end: 1px solid var(--line);
 }
 .campus-intro h1 {
-  font-size: clamp(1.875rem, 5vw, 3rem);
-  line-height: 1.1;
-  letter-spacing: -.05em;
+  font-size: clamp(1.75rem, 3.4vw, 2.5rem);
+  line-height: 1.12;
+  letter-spacing: -.045em;
   font-weight: 720;
   text-wrap: balance;
 }
 .campus-intro p {
   max-width: 38ch;
-  margin: 10px auto 0;
+  margin-top: 12px;
   color: var(--muted);
   line-height: 1.6;
   text-wrap: pretty;
 }
 .campus-login-form {
   min-width: 0;
-  padding: clamp(18px, 5vw, 32px);
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  display: grid;
+  align-content: center;
+  padding: clamp(24px, 4vw, 48px);
+}
+@media (max-width: 767px) {
+  .campus-login { grid-template-columns: minmax(0, 1fr); width: min(100%, 27rem); }
+  .campus-intro { padding: 24px 24px 16px; border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .campus-intro p { margin-top: 8px; }
+  .campus-login-form { padding: 24px; }
 }
 .campus-auth { display: grid; gap: 16px; }
 .campus-auth h2, .campus-thread h1 { font-size: clamp(1.375rem, 3vw, 1.875rem); font-weight: 720; letter-spacing: -.035em; line-height: 1.2; }

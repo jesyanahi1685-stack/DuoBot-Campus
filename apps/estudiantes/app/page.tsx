@@ -5,6 +5,7 @@ import type { Session } from "@supabase/supabase-js";
 import AuthForm from "@/components/AuthForm";
 import Billing from "@/components/Billing";
 import Chat from "@/components/Chat";
+import LoginBackdrop from "@/components/LoginBackdrop";
 import { API_URL, APP } from "@/lib/config";
 import { getSupabase } from "@/lib/supabase";
 
@@ -71,7 +72,8 @@ export default function Home() {
   const signOut = () => supabase?.auth.signOut();
 
   return (
-    <div className="campus-shell" data-area={APP.key}>
+    <div className={session ? "campus-shell" : "campus-shell campus-shell-login"} data-area={APP.key}>
+      {!session && <LoginBackdrop />}
       <header className="campus-header">
         <div className="campus-header-inner">
           <div className="campus-brand">
@@ -90,7 +92,7 @@ export default function Home() {
         </div>
       </header>
 
-      <main className={session ? "campus-main campus-main-signed" : "campus-main"}>
+      <main className={session ? "campus-main campus-main-signed" : "campus-main campus-main-login"}>
         {!ready || !supabase || !session ? (
           <div className="campus-login">
             <section className="campus-intro" aria-labelledby="campus-intro-title">
