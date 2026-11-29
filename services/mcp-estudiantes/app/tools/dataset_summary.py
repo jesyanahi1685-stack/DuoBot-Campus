@@ -1,6 +1,6 @@
 """Resumen de cohortes del dataset sintético de Estudiantes."""
 
-from typing import Annotated, Literal
+from typing import Annotated
 
 import pymongo
 from mcp.server.fastmcp import Context, FastMCP
@@ -10,11 +10,10 @@ from pymongo.errors import ConfigurationError, ConnectionFailure, PyMongoError
 from starlette.concurrency import run_in_threadpool
 
 from app.auth import AuthError, verify_token
+from app.career_catalog import CareerId, CareerName, resolve_career_id
 from app.db import get_mongo_db
 
 
-# data/seed/shared/carreras.json queda fuera de la imagen de este servicio.
-CareerId = Literal["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
 EnrollmentYear = Annotated[int, Field(strict=True, ge=2014, le=2025)]
 DATASET_CUTOFF = "2025-12-31"
 MIN_STUDENTS = 10
@@ -78,15 +77,21 @@ def _query_summary(career_id: CareerId | None, enrollment_year: int | None) -> d
 def register(mcp: FastMCP) -> None:
     @mcp.tool()
     async def query_dataset_summary(
-        ctx: Context, career_id: CareerId | None = None, enrollment_year: EnrollmentYear | None = None
+        ctx: Context,
+        career_id: CareerId | None = None,
+        enrollment_year: EnrollmentYear | None = None,
+        career_name: CareerName | None = None,
     ) -> dict:
         """Resume una cohorte sintética por carrera y año de ingreso. Requiere un JWT válido.
 
+        Usa career_name para el nombre que escribió el usuario y career_id para un código explícito de dos caracteres.
+        Omite ambos filtros solo para una consulta general. Ante career_not_found o career_mismatch, pide aclaración.
         El promedio académico y el porcentaje de asistencia se expresan en escala de 0 a 100.
         Un grupo de menos de diez estudiantes devuelve suppressed sin estadísticas.
         """
         _require_user(ctx)
-        return await run_in_threadpool(_query_summary, career_id, enrollment_year)
+        resolved_id = resolve_career_id(career_id, career_name)
+        return await run_in_threadpool(_query_summary, resolved_id, enrollment_year)
 
     # Aplicar el rechazo de campos extra tanto en el esquema MCP como en Pydantic.
     tool = mcp._tool_manager.get_tool(query_dataset_summary.__name__)
