@@ -29,7 +29,10 @@ export default function Billing({ token, plan, notice }: Props) {
 
   return (
     <section className="campus-plan" aria-label="Plan y suscripción">
-      <p>Plan actual: <strong>{premium ? "Premium" : "Gratuito"}</strong></p>
+      <div className="admin-plan-detail">
+        <span className={`admin-plan-badge${premium ? " admin-plan-premium" : ""}`}>{premium ? "Premium" : plan === "free" ? "Gratuito" : plan}</span>
+        <div><strong>Tu suscripción de Administrativo</strong><p>{premium ? "Administra tu suscripción activa." : "El plan no modifica los permisos de tu rol."}</p></div>
+      </div>
       <button
         type="button"
         onClick={() => go(premium ? "portal" : "checkout")}

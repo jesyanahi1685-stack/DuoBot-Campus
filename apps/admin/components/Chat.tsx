@@ -3,7 +3,13 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { API_URL } from "@/lib/config";
 
-const examples = ["Resume la operación del campus por año.", "Dame un resumen de la operación por carrera."];
+const examples = [
+  { label: "Matrícula · 2025", question: "¿Cuántos estudiantes estaban matriculados al cierre de 2025?", restricted: true },
+  { label: "Nuevos ingresos · 2025", question: "¿Cuántos nuevos ingresos hubo durante 2025?", restricted: true },
+  { label: "Presupuesto y gasto · marzo 2024", question: "¿Cuál fue el presupuesto y gasto de Ingeniería Electrónica en marzo de 2024 (carrera 02)?", restricted: true },
+  { label: "Mi perfil", question: "¿Cuál es mi rol dentro del sistema?", restricted: false },
+  { label: "Mi suscripción", question: "¿Cuál es mi plan de suscripción actual?", restricted: false },
+];
 
 type Msg = { role: "user" | "assistant"; content: string };
 type Align = "left" | "right" | "center" | undefined;
@@ -181,6 +187,14 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [slow, setSlow] = useState(false);
+  const pending = useRef(false);
+
+  useEffect(() => {
+    if (!loading) return;
+    const timer = window.setTimeout(() => setSlow(true), 10000);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
 
   const composer = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
@@ -202,12 +216,14 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const text = input.trim();
-    if (!text || loading) return;
+    if (!text || pending.current) return;
+    pending.current = true;
     const next: Msg[] = [...messages, { role: "user", content: text }];
     followConversation.current = true;
     setMessages(next);
     setInput("");
     setError(null);
+    setSlow(false);
     setLoading(true);
     try {
       const res = await fetch(`${API_URL}/chat`, {
@@ -217,34 +233,53 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
       });
       if (res.status === 401) return onUnauthorized();
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "No pudimos obtener una respuesta.");
+      if (!res.ok) {
+        if (res.status === 403) throw new Error("Tu cuenta no tiene permiso para esta consulta.");
+        if (res.status === 429) throw new Error("Se alcanzó un límite de solicitudes. Espera antes de volver a enviar.");
+        if (res.status >= 500) throw new Error("El servicio no está disponible en este momento. Inténtalo de nuevo más tarde.");
+        throw new Error(typeof data.detail === "string" ? data.detail : "No pudimos obtener una respuesta.");
+      }
+      if (typeof data.reply !== "string" || !data.reply.trim()) {
+        throw new Error("DuoBot no devolvió una respuesta válida. Puedes editar tu pregunta e intentarlo de nuevo.");
+      }
       setMessages([...next, { role: "assistant", content: data.reply }]);
     } catch (err) {
-      setError(err instanceof Error && !(err instanceof TypeError) ? err.message : "No pudimos conectar. Vuelve a intentarlo.");
+      // Un intento fallido no forma parte del historial enviado al modelo.
+      setMessages(messages);
+      setInput(text);
+      setError(err instanceof Error && !(err instanceof TypeError) ? err.message : "No pudimos conectar. Comprueba tu conexión e inténtalo de nuevo.");
     } finally {
+      pending.current = false;
       setLoading(false);
     }
   }
 
   return (
     <section className="campus-thread" aria-labelledby="chat-title">
+      <div className="admin-thread-heading">
+        <div><span className="admin-eyebrow">Área de gestión</span><h1 id="chat-title">Consulta administrativa</h1></div>
+        <span className="admin-thread-tag">DuoBot · Asistente IA</span>
+      </div>
       {messages.length === 0 ? (
-        <div className="campus-thread-log">
+        <div className="campus-thread-log" tabIndex={0} role="region" aria-label="Preguntas sugeridas">
           <div className="campus-thread-empty">
-            <h1 id="chat-title">Consulta administrativa</h1>
-            <p>Conversación con DuoBot. Elige un ejemplo o escribe una pregunta sobre la operación del campus.</p>
+            <span className="admin-eyebrow">Empieza una consulta</span>
+            <h2>¿Qué necesitas consultar hoy?</h2>
+            <p>Explora indicadores por periodo o carrera, o consulta tu perfil y suscripción. Selecciona una pregunta para editarla antes de enviarla.</p>
             <div className="campus-suggestions">
               {examples.map((example) => (
                 <button
-                  key={example}
+                  key={example.label}
                   type="button"
-                  className="campus-button campus-button-secondary"
+                  className="campus-button campus-button-secondary admin-suggestion"
                   onClick={() => {
-                    setInput(example);
+                    setInput(example.question);
                     composer.current?.focus();
                   }}
                 >
-                  {example}
+                  <span className="admin-suggestion-label">{example.label}</span>
+                  <span>{example.question}</span>
+                  {example.restricted && <small>Requiere rol admin</small>}
                 </button>
               ))}
             </div>
@@ -252,7 +287,6 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
         </div>
       ) : (
         <>
-          <h1 id="chat-title" className="sr-only">Consulta administrativa</h1>
           <div
             ref={log}
             className="campus-thread-log"
@@ -268,7 +302,7 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
             {messages.map((message, index) => (
               <article
                 key={index}
-                className={message.role === "user" ? "campus-message campus-message-user" : "campus-message"}
+                className={message.role === "user" ? "campus-message campus-message-user" : "campus-message admin-message-assistant"}
               >
                 <p className="campus-message-label">{message.role === "user" ? "Tú" : "DuoBot"}</p>
                 {message.role === "assistant" ? (
@@ -282,7 +316,12 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
         </>
       )}
       <div className="campus-thread-feedback">
-        <div role="status">{loading && <p className="campus-subtle">DuoBot está preparando una respuesta…</p>}</div>
+        <div role="status" aria-live="polite">{loading && (
+          <div className="admin-wait"><span className="admin-spinner" aria-hidden="true" /><div>
+            <strong>Consultando a DuoBot…</strong>
+            <p>{slow ? "El servidor puede estar iniciándose por inactividad. La consulta sigue pendiente; no es necesario volver a enviarla." : "Espera mientras el asistente procesa tu consulta."}</p>
+          </div></div>
+        )}</div>
         {error && <p className="campus-notice campus-notice-error" role="alert">{error}</p>}
       </div>
       <form onSubmit={send} className="campus-composer">
@@ -301,7 +340,9 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
               }
             }}
             maxLength={4000}
-            placeholder="Escribe tu consulta…"
+            readOnly={loading}
+            aria-describedby="chat-help"
+            placeholder="Escribe una consulta sobre el campus…"
             className="campus-composer-input"
           />
           <button
@@ -316,6 +357,7 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
             </svg>
           </button>
         </div>
+        <p id="chat-help" className="admin-composer-help"><span>Enter para enviar · Mayús + Enter para nueva línea</span><span>{input.length}/4000</span></p>
       </form>
     </section>
   );

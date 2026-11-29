@@ -346,3 +346,71 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .campus-shell, .campus-shell * { scroll-behavior: auto; animation: none; transition: none; }
 }
+
+/* Administrativo: un espacio de gestión, sin alterar los tokens compartidos. */
+.campus-shell[data-area="admin"] { --thread-width: 64rem; }
+.admin-eyebrow { display: block; color: var(--accent); font-size: .75rem; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; }
+.campus-area { color: var(--accent); }
+.campus-intro .admin-eyebrow, .campus-auth .admin-eyebrow { margin-bottom: 12px; }
+.admin-intro-list { display: grid; gap: 10px; margin-top: 24px; color: var(--ink); font-size: .875rem; }
+.admin-intro-list li { display: flex; align-items: baseline; gap: 10px; }
+.admin-intro-list li::before { content: ""; flex: none; width: 7px; height: 7px; border-radius: 2px; background: var(--accent); }
+.campus-login-form { gap: 16px; }
+.campus-control:disabled { opacity: .7; }
+.admin-profile { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.admin-avatar { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border: 1px solid var(--control); border-radius: 10px; background: var(--raised); color: var(--accent); font-weight: 750; }
+.admin-profile-detail { min-width: 0; display: grid; gap: 2px; }
+.admin-profile-detail p { color: var(--ink); font-weight: 600; overflow-wrap: anywhere; }
+.admin-role { color: var(--muted); font-size: .75rem; }
+.admin-thread-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 12px max(16px, calc((100% - var(--thread-width)) / 2)); border-bottom: 1px solid var(--line); background: var(--surface); }
+.admin-thread-heading h1 { margin-top: 3px; font-size: clamp(1.125rem, 2.5vw, 1.5rem); }
+.admin-thread-tag { color: var(--muted); font-size: .8125rem; }
+.campus-thread-log { scrollbar-width: thin; scrollbar-color: var(--control) transparent; }
+.campus-thread-log::-webkit-scrollbar { display: block; width: 8px; }
+.campus-thread-log::-webkit-scrollbar-thumb { background: var(--control); border-radius: 8px; }
+.campus-thread-empty { width: 100%; max-width: 54rem; align-self: center; }
+.campus-thread-empty h2 { font-family: "Geist Sans", system-ui, sans-serif; font-size: clamp(1.5rem, 3vw, 2.125rem); line-height: 1.2; font-weight: 600; letter-spacing: -.025em; }
+.campus-suggestions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.campus-suggestions .admin-suggestion { display: grid; justify-content: stretch; align-content: start; gap: 5px; min-width: 0; min-height: 88px; padding: 14px; text-align: left; font-weight: 400; color: var(--muted); background: var(--surface); }
+.campus-suggestions .admin-suggestion:hover:enabled { border-color: var(--focus); background: var(--raised); }
+.admin-suggestion-label { font-size: .875rem; color: var(--ink); font-weight: 700; }
+.admin-suggestion small { font-size: .75rem; color: var(--accent); }
+.admin-message-assistant { align-self: flex-start; width: min(100%, 78ch); padding: 16px; border: 1px solid var(--line); border-inline-start: 3px solid var(--accent); border-radius: 4px 12px 12px 12px; background: var(--surface); }
+.campus-message-label { margin-bottom: 8px; }
+.campus-message-content li + li { margin-top: 4px; }
+.campus-table-wrap { scrollbar-width: auto; }
+.campus-table-wrap tbody tr:nth-child(even) { background: var(--raised); }
+.campus-table-wrap td { max-width: 30ch; overflow-wrap: anywhere; white-space: normal; }
+.campus-thread-feedback:has(.campus-notice, .admin-wait) { padding-block: 4px; }
+.admin-wait { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: .875rem; }
+.admin-wait p { color: var(--muted); margin-top: 2px; }
+.admin-spinner { flex: none; width: 18px; height: 18px; margin-top: 2px; border: 2px solid var(--control); border-top-color: var(--accent); border-radius: 50%; animation: admin-spin .9s linear infinite; }
+@keyframes admin-spin { to { transform: rotate(360deg); } }
+.admin-composer-help { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; padding: 6px 2px 0; color: var(--muted); font-size: .75rem; }
+.campus-plan { border-top: 1px solid var(--line); background: var(--surface); padding-block: 10px; }
+.admin-plan-detail { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.admin-plan-detail p { color: var(--muted); font-size: .75rem; }
+.admin-plan-badge { display: inline-block; border: 1px solid var(--control); padding: 4px 9px; border-radius: 6px; font-size: .75rem; font-weight: 750; color: var(--ink); }
+.admin-plan-premium { color: var(--success); background: var(--success-bg); border-color: var(--success); }
+@media (max-width: 600px) {
+  .campus-header-inner { gap: 8px; }
+  .campus-account { width: 100%; justify-content: space-between; gap: 4px 8px; }
+  .admin-profile { flex: 1; }
+  .campus-wordmark { font-size: .875rem; }
+  .campus-area { font-size: .625rem; }
+  .campus-suggestions { grid-template-columns: minmax(0, 1fr); }
+  .admin-thread-heading { padding-block: 10px; }
+  .admin-thread-tag { display: none; }
+  .admin-message-assistant { padding: 12px; }
+  .campus-plan { gap: 8px; }
+  .campus-plan > button { width: 100%; }
+  .admin-composer-help { font-size: .6875rem; }
+}
+/* En pantallas bajas se conserva un historial utilizable sin recortar controles. */
+@media (max-height: 650px) {
+  .campus-shell-chat { height: auto; min-height: 100dvh; }
+  .campus-thread-log { flex: none; height: max(240px, 45dvh); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .admin-spinner { animation: none; }
+}

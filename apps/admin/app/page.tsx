@@ -17,6 +17,7 @@ export default function Home() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
+  const [sessionNotice, setSessionNotice] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: "info" | "warning" | "success" } | null>(null);
 
   useEffect(() => {
@@ -40,6 +41,7 @@ export default function Home() {
 
   useEffect(() => {
     if (!session) return setMe(null);
+    setSessionNotice(false);
     let cancelled = false;
     const token = session.access_token;
     const checkout = new URLSearchParams(window.location.search).get("checkout");
@@ -52,7 +54,7 @@ export default function Home() {
       if (checkout === "cancel") return setNotice({ text: "El pago se canceló. No se hizo ningún cargo.", tone: "info" });
       if (checkout !== "success") return;
       // El plan cambia cuando Stripe avisa por webhook: puede tardar unos segundos.
-      setNotice({ text: "Pago recibido. Actualizando tu plan…", tone: "info" });
+      setNotice({ text: "Regresaste de Checkout. Verificando la confirmación de tu plan…", tone: "info" });
       for (let i = 0; i < 8 && current?.plan !== "premium"; i++) {
         await new Promise((resolve) => setTimeout(resolve, 2000));
         if (cancelled) return;
@@ -71,6 +73,10 @@ export default function Home() {
   }, [session, fetchMe]);
 
   const signOut = () => supabase?.auth.signOut();
+  const expiredSession = () => {
+    setSessionNotice(true);
+    return signOut();
+  };
 
   return (
     <div className={session ? "campus-shell campus-shell-chat" : "campus-shell campus-shell-login"} data-area={APP.key}>
@@ -80,11 +86,14 @@ export default function Home() {
           <div className="campus-brand">
             <Logo size={32} className="campus-mark" aria-hidden="true" />
             <span className="campus-wordmark">DuoBot Campus</span>
-            <span className="campus-area">Admin</span>
+            <span className="campus-area">Administrativo</span>
           </div>
           {session && (
             <div className="campus-account">
-              <p>{me?.email ?? session.user.email}{me && <> · Rol: {me.role}</>}</p>
+              <div className="admin-profile">
+                <span className="admin-avatar" aria-hidden="true">{(me?.email ?? session.user.email ?? "?").charAt(0).toUpperCase()}</span>
+                <div className="admin-profile-detail"><p>{me?.email ?? session.user.email}</p><span className="admin-role">{me ? `Rol: ${me.role}` : "Perfil sin confirmar"}</span></div>
+              </div>
               <button type="button" onClick={signOut} className="campus-button campus-button-text">
                 Cerrar sesión
               </button>
@@ -97,8 +106,10 @@ export default function Home() {
         {!ready || !supabase || !session ? (
           <div className="campus-login">
             <section className="campus-intro" aria-labelledby="campus-intro-title">
-              <h1 id="campus-intro-title">La operación del campus, en conversación.</h1>
-              <p>Consulta información de la operación del campus y pide un resumen por periodo o carrera.</p>
+              <span className="admin-eyebrow">Portal de gestión del campus</span>
+              <h1 id="campus-intro-title">Información para la gestión administrativa.</h1>
+              <p>Consulta la operación del campus mediante el asistente DuoBot, con acceso según los permisos de tu cuenta.</p>
+              <ul className="admin-intro-list"><li>Indicadores de matrícula y nuevos ingresos</li><li>Presupuesto y gasto por carrera y periodo</li><li>Consulta de perfil y suscripción</li></ul>
             </section>
             <div className="campus-login-form">
               {!ready ? (
@@ -108,14 +119,19 @@ export default function Home() {
                   El acceso no está disponible. Falta configurar NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY (ver .env.example).
                 </p>
               ) : (
-                <AuthForm supabase={supabase} />
+                <>
+                  {sessionNotice && <p className="campus-notice campus-notice-warning" role="alert">Tu sesión ya no es válida. Inicia sesión de nuevo para continuar.</p>}
+                  <AuthForm supabase={supabase} />
+                </>
               )}
             </div>
           </div>
         ) : (
           <div className="campus-workspace">
-            <Chat token={session.access_token} onUnauthorized={signOut} />
-            {me && <Billing token={session.access_token} plan={me.plan} notice={notice} />}
+            <Chat key={session.user.id} token={session.access_token} onUnauthorized={expiredSession} />
+            {me ? <Billing token={session.access_token} plan={me.plan} notice={notice} /> : (
+              <div className="campus-plan"><p role="status">Perfil y plan aún sin confirmar. Si persiste, comprueba la conexión y recarga.</p></div>
+            )}
           </div>
         )}
       </main>

@@ -44,8 +44,9 @@ export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
   return (
     <form onSubmit={submit} className="campus-auth" aria-labelledby="auth-title">
       <div>
+        <span className="admin-eyebrow">Acceso a Administrativo</span>
         <h2 id="auth-title">{signingIn ? "Inicia sesión" : "Crea tu cuenta"}</h2>
-        <p className="mt-2 text-sm">{signingIn ? "Usa tu correo y contraseña para continuar." : "Usa tu correo para crear una cuenta."}</p>
+        <p className="mt-2 text-sm">{signingIn ? "Accede a tu espacio de trabajo con tu cuenta DuoBot." : "Registra tu cuenta para acceder al portal administrativo."}</p>
       </div>
       <div className="campus-field">
         <label htmlFor="auth-email" className="campus-label">Correo electrónico</label>
@@ -53,10 +54,12 @@ export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
           id="auth-email"
           name="email"
           type="email"
+          placeholder="correo@ejemplo.com"
           autoComplete="email"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
+          disabled={loading}
           className="campus-control"
         />
       </div>
@@ -72,6 +75,7 @@ export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
           minLength={6}
           value={password}
           onChange={(e) => setPassword(e.target.value)}
+          disabled={loading}
           className="campus-control"
         />
         {!signingIn && <p id="auth-password-help" className="campus-subtle">Usa al menos 6 caracteres.</p>}
