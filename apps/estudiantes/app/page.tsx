@@ -94,7 +94,6 @@ export default function Home() {
         {!ready || !supabase || !session ? (
           <div className="campus-login">
             <section className="campus-intro" aria-labelledby="campus-intro-title">
-              <span className="campus-intro-rail" aria-hidden="true" />
               <h1 id="campus-intro-title">Entiende el desempeño estudiantil.</h1>
               <p>Consulta el desempeño estudiantil y pide que te expliquemos los resultados.</p>
             </section>

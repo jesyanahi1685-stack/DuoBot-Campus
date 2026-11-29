@@ -77,7 +77,7 @@ export default function Home() {
           <div className="campus-brand">
             <span className="campus-mark" aria-hidden="true" />
             <span className="campus-wordmark">DuoBot Campus</span>
-            <span className="campus-area">Administrativo</span>
+            <span className="campus-area">Admin</span>
           </div>
           {session && (
             <div className="campus-account">
@@ -94,7 +94,6 @@ export default function Home() {
         {!ready || !supabase || !session ? (
           <div className="campus-login">
             <section className="campus-intro" aria-labelledby="campus-intro-title">
-              <span className="campus-intro-rail" aria-hidden="true" />
               <h1 id="campus-intro-title">La operación del campus, en conversación.</h1>
               <p>Consulta información de la operación del campus y pide un resumen por periodo o carrera.</p>
             </section>

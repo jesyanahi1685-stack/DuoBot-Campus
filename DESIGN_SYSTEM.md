@@ -1,48 +1,47 @@
 # Sistema de diseño de DuoBot Campus
 
-La señalización de un campus inspira la identidad visual. El encabezado muestra la marca y el área en texto. En el acceso, una pieza tipográfica azul explica el propósito del espacio. Dentro de cada aplicación, la conversación es la superficie principal.
+Dark Minimal usa una base de grafito y una sola señal cromática dominante. La marca identifica el área, la acción principal usa cian y el verde petróleo identifica la voz de DuoBot. El chat ocupa el centro de ambas aplicaciones.
 
-## Color y contraste
+## Tokens y temas
 
-| Token | Tema claro | Tema oscuro | Uso |
+| Token | Oscuro | Claro | Uso |
 |---|---|---|---|
-| `--canvas` | `#F4F7F6` | `#121F25` | Fondo |
-| `--surface` | `#FFFFFF` | `#192B34` | Formularios y conversación |
-| `--ink` | `#192831` | `#EDF6F5` | Texto principal |
-| `--muted` | `#4D5F67` | `#B2C5C9` | Ayuda y texto secundario |
-| `--brand` | `#214E67` | `#214E67` | Marca y panel de acceso |
-| `--action` | `#214E67` | `#A7D4E7` | Acción primaria y mensajes propios |
-| `--action-hover` | `#173F55` | `#C1E4F1` | Acción primaria bajo el puntero |
-| `--on-action` | `#FFFFFF` | `#112B39` | Texto de acción |
-| `--focus` | `#087A75` | `#73D8CA` | Foco de teclado |
-| `--line` | `#D5DEDE` | `#3B5159` | Divisor estructural |
-| `--control` | `#71848A` | `#829CA3` | Contorno de controles |
-| `--soft` | `#E9F2F0` | `#223D42` | Respuesta del asistente y avisos informativos |
-| `--error` / `--error-bg` | `#A12735` / `#FFF0F1` | `#FFB6BC` / `#432831` | Error |
-| `--warning` / `--warning-bg` | `#76520C` / `#FFF4DA` | `#F6D489` / `#3B3224` | Advertencia |
-| `--success` / `--success-bg` | `#216342` / `#E9F4EB` | `#A5E1B8` / `#213D32` | Confirmación |
+| `--canvas` | `#09090B` | `#F5F6F7` | Fondo y campos |
+| `--surface` | `#111114` | `#FFFFFF` | Formulario y conversación |
+| `--raised` | `#18181B` | `#EEF0F2` | Mensajes del usuario y controles secundarios |
+| `--line` | `#27272A` | `#DDDFE4` | Divisores y bordes decorativos |
+| `--control` | `#696972` | `#737681` | Contornos de controles |
+| `--ink` | `#FAFAFA` | `#16171A` | Texto principal |
+| `--muted` | `#A1A1AA` | `#525762` | Etiquetas secundarias y ayudas |
+| `--action` | `#38BDF8` | `#036B92` | Acción principal |
+| `--action-hover` | `#7DD3FC` | `#075675` | Acción principal bajo el puntero |
+| `--on-action` | `#08202C` | `#FFFFFF` | Texto sobre la acción principal |
+| `--focus` | `#38BDF8` | `#036B92` | Indicador de foco |
+| `--accent` | `#2DD4BF` | `#08776E` | Marca y autor de respuestas |
+| `--soft` | `#202025` | `#E7E9ED` | Aviso informativo y controles deshabilitados |
+| `--error` / `--error-bg` | `#FDA4AF` / `#2B161C` | `#A12735` / `#FFF0F1` | Error |
+| `--warning` / `--warning-bg` | `#FCD78C` / `#2A2115` | `#76520C` / `#FFF4DA` | Advertencia |
+| `--success` / `--success-bg` | `#86EFAC` / `#13241B` | `#216342` / `#E9F4EB` | Confirmación |
+| `--grid-line` / `--glow` | `#FFFFFF0A` / `#38BDF810` | `#2027360C` / `#036B920C` | Cuadrícula y halo de fondo |
 
-El tema sigue la preferencia del sistema. El panel de acceso mantiene azul mineral con texto blanco y texto auxiliar `#E0F0F4`. Para WCAG AA, verificar al menos 4.5:1 para texto normal y 3:1 para los límites necesarios de los controles y sus indicadores de foco.
+El tema oscuro es la base. El claro se activa cuando el sistema lo solicita. La cuadrícula de 40 px se desvanece hacia los extremos y queda debajo de superficies opacas. El halo tenue acompaña el encabezado de acceso. Los controles usan un borde propio para cumplir el contraste aunque los divisores decorativos sean discretos.
 
-## Tipografía, espaciado y superficies
+## Tipografía, espacio y superficies
 
-Usar `system-ui, "Segoe UI", sans-serif`. El título de acceso escala entre 28 y 60 px. Los títulos de formulario y conversación escalan entre 22 y 30 px. El cuerpo usa 16 px, las etiquetas y la ayuda 14 px y los autores de mensajes 13 px. Los mensajes usan interlineado 1.6, se limitan a 70 caracteres aproximados por línea y permiten partir cadenas largas.
+Usar `system-ui, "Segoe UI", sans-serif` para toda la interfaz y `ui-monospace, Consolas, monospace` para código. El título de acceso escala de 30 a 48 px, los títulos de formulario y conversación de 22 a 30 px, el cuerpo usa 16 px y las etiquetas y ayudas 14 px. La etiqueta de área usa 11 px y mayúsculas para identificar Estudiantes o Admin en el encabezado.
 
-La escala base usa 4, 8, 12, 16, 24, 32, 48 y 64 px. Usar radios de 8 px en controles, 12 px en mensajes y plan, 14 px en conversación y 18 px en el acceso. Los contornos tienen 1 px. La sombra se reserva para el acceso y es `0 16px 40px #19283112` en claro y `0 16px 40px #00000033` en oscuro.
+Usar 4, 8, 12, 16, 24, 32, 48 y 64 px como escala base, bordes de 1 px, radios de 8 px en controles, 12 px en mensajes propios y 14 px en superficies principales. Reservar la sombra para el acceso, con `0 20px 60px #00000038` en oscuro y `0 20px 60px #20273612` en claro.
 
 ## Componentes y estados
 
-- **Encabezado.** Marca, nombre del área y contexto de cuenta cuando exista sesión.
-- **Botones.** Usar el primario sólido para acceso y envío, el botón con borde para sugerencias y plan, y la acción de texto para cambiar de modo o cerrar sesión. Mantener al menos 44 px de altura. Los estados incluyen foco, hover, pulsado, deshabilitado y espera con texto explícito.
-- **Campos.** Usar etiquetas persistentes, autocompletado acorde con el modo, validación nativa y mensajes comprensibles. Mostrar el foco con un contorno de 2 px y separación.
-- **Tarjetas y avisos.** Agrupar conversación y plan en superficies independientes. Mantener el plan en segundo plano. Combinar texto y color para espera, error, cancelación y confirmación.
-- **Mensajes.** Identificar a cada autor por nombre. Conservar saltos de línea y la posición de lectura cuando la persona se aleje del final. Las sugerencias rellenan el campo y permiten editar antes del envío. Intro envía y Mayús + Intro añade una línea.
-- **Accesibilidad.** Navegación por teclado, regiones de conversación y estado, avisos de error y respeto por `prefers-reduced-motion`. Comprobar ambos temas, textos largos y ampliación durante revisiones.
+- **Acceso.** Una columna de hasta 27 rem, con título y descripción encima del formulario. Etiquetas persistentes, autocompletado, validación visible y anuncios de error o confirmación.
+- **Encabezado.** Marca compacta, área visible y acciones de cuenta existentes. Permitir que la información de cuenta se reorganice en pantallas estrechas.
+- **Conversación.** Mensajes propios en gris elevado. Respuestas sobre la superficie del chat, identificadas por autor. Mantener párrafos y saltos, renderizar listas simples y mostrar código cercado en bloques con desplazamiento propio y foco de teclado. Mostrar el resto como texto.
+- **Composición.** Campo integrado en la conversación y envío con cian. Intro envía y Mayús + Intro agrega una línea. Las sugerencias por área rellenan el campo y permiten editar antes del envío.
+- **Estados.** Acción primaria sólida, secundaria con borde y acciones auxiliares de texto. Mantener objetivos de al menos 44 px, foco de 2 px con separación, avisos con texto y anuncios semánticos para carga y error. Respetar `prefers-reduced-motion`.
 
-## Composición y responsive
+## Composición y accesibilidad
 
-El acceso usa dos columnas desde 768 px y se apila en móvil. A 420 px o menos, el botón de envío pasa debajo del campo. Probar a 320 px, 390 × 844, 768 px y 1440 × 900. Cada aplicación conserva su raíz de compilación y los dos `globals.css` usan los mismos estilos y tokens.
+Estudiantes usa hasta 56 rem, separación base de 24 px y consultas de desempeño estudiantil. Admin admite hasta 62 rem, separación de 16 px y consultas por periodo o carrera. El plan queda después de la conversación en las dos apps.
 
-**Estudiantes.** La conversación ocupa hasta 56 rem, con 24 px de separación base y ejemplos sobre desempeño estudiantil.
-
-**Admin.** La conversación admite hasta 62 rem y usa 16 px de separación base. Los ejemplos se refieren a la operación del campus. Su composición contiene únicamente los flujos de conversación, cuenta y plan.
+Validar a 320, 390, 768 y 1440 px, en ambos temas. A 420 px o menos, el botón de envío ocupa el ancho del campo debajo de este. Verificar que el contenido largo se ajuste y que solo los bloques de código puedan desplazarse horizontalmente dentro de su contenedor. La meta WCAG AA es 4.5:1 para texto normal y 3:1 para los contornos de controles y el foco. Cada app compila desde su propia raíz y ambas mantienen los mismos tokens y estilos globales.
