@@ -3,7 +3,11 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { API_URL } from "@/lib/config";
 
-const examples = ["Resume el desempeño general de los estudiantes.", "Compara el desempeño por año de ingreso."];
+const MAX_QUESTION_LENGTH = 4000;
+const examples = [
+  "¿Cuál fue el promedio de Ingeniería Electrónica para la cohorte de ingreso 2025?",
+  "¿Cuál es mi plan actual?",
+];
 
 type Msg = { role: "user" | "assistant"; content: string };
 type Align = "left" | "right" | "center" | undefined;
@@ -180,8 +184,10 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
+  const [slow, setSlow] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const pending = useRef(false);
   const composer = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const followConversation = useRef(true);
@@ -199,15 +205,26 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     field.style.height = `${Math.min(field.scrollHeight, 192)}px`;
   }, [input]);
 
+  useEffect(() => {
+    if (!loading) return;
+    const timer = window.setTimeout(() => setSlow(true), 10000);
+    return () => window.clearTimeout(timer);
+  }, [loading]);
+
+  const nearLimit = input.length >= MAX_QUESTION_LENGTH - 200;
+
   async function send(e: React.FormEvent) {
     e.preventDefault();
-    const text = input.trim();
-    if (!text || loading) return;
+    const draft = input;
+    const text = draft.trim();
+    if (!text || pending.current) return;
+    pending.current = true;
     const next: Msg[] = [...messages, { role: "user", content: text }];
     followConversation.current = true;
     setMessages(next);
     setInput("");
     setError(null);
+    setSlow(false);
     setLoading(true);
     try {
       const res = await fetch(`${API_URL}/chat`, {
@@ -217,11 +234,23 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
       });
       if (res.status === 401) return onUnauthorized();
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "No pudimos obtener una respuesta.");
+      if (!res.ok) {
+        if (res.status === 403) throw new Error("Tu cuenta no tiene permiso para esta consulta.");
+        if (res.status === 429) throw new Error("Espera un momento antes de volver a enviar la pregunta.");
+        if (res.status >= 500) throw new Error("DuoBot no está disponible en este momento. Inténtalo de nuevo más tarde.");
+        throw new Error(typeof data.detail === "string" ? data.detail : "No pudimos obtener una respuesta.");
+      }
+      if (typeof data.reply !== "string" || !data.reply.trim()) {
+        throw new Error("DuoBot no devolvió una respuesta. Puedes volver a enviar tu pregunta.");
+      }
       setMessages([...next, { role: "assistant", content: data.reply }]);
     } catch (err) {
+      setMessages(messages);
+      setInput(draft);
+      composer.current?.focus();
       setError(err instanceof Error && !(err instanceof TypeError) ? err.message : "No pudimos conectar. Vuelve a intentarlo.");
     } finally {
+      pending.current = false;
       setLoading(false);
     }
   }
@@ -282,7 +311,13 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
         </>
       )}
       <div className="campus-thread-feedback">
-        <div role="status">{loading && <p className="campus-subtle">DuoBot está preparando una respuesta…</p>}</div>
+        <div role="status">
+          {loading && (
+            <p className="campus-subtle">
+              {slow ? "La consulta sigue en curso. No necesitas volver a enviarla." : "DuoBot está preparando una respuesta…"}
+            </p>
+          )}
+        </div>
         {error && <p className="campus-notice campus-notice-error" role="alert">{error}</p>}
       </div>
       <form onSubmit={send} className="campus-composer">
@@ -300,7 +335,9 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
                 event.currentTarget.form?.requestSubmit();
               }
             }}
-            maxLength={4000}
+            readOnly={loading}
+            aria-describedby={nearLimit ? "chat-question-length" : undefined}
+            maxLength={MAX_QUESTION_LENGTH}
             placeholder="Escribe tu consulta…"
             className="campus-composer-input"
           />
@@ -316,6 +353,11 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
             </svg>
           </button>
         </div>
+        {nearLimit && (
+          <p id="chat-question-length" className="campus-subtle mt-2 text-right">
+            {input.length} de {MAX_QUESTION_LENGTH} caracteres
+          </p>
+        )}
       </form>
     </section>
   );

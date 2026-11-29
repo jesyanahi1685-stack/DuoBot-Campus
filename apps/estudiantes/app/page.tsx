@@ -17,6 +17,7 @@ export default function Home() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
   const [notice, setNotice] = useState<{ text: string; tone: "info" | "warning" | "success" } | null>(null);
 
   useEffect(() => {
@@ -25,7 +26,10 @@ export default function Home() {
       setSession(data.session);
       setReady(true);
     });
-    const { data } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
+    const { data } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === "SIGNED_IN") setSessionExpired(false);
+      setSession(s);
+    });
     return () => data.subscription.unsubscribe();
   }, [supabase]);
 
@@ -71,6 +75,10 @@ export default function Home() {
   }, [session, fetchMe]);
 
   const signOut = () => supabase?.auth.signOut();
+  const handleExpiredSession = () => {
+    setSessionExpired(true);
+    return signOut();
+  };
 
   return (
     <div className={session ? "campus-shell campus-shell-chat" : "campus-shell campus-shell-login"} data-area={APP.key}>
@@ -108,13 +116,20 @@ export default function Home() {
                   El acceso no está disponible. Falta configurar NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY (ver .env.example).
                 </p>
               ) : (
-                <AuthForm supabase={supabase} />
+                <>
+                  {sessionExpired && (
+                    <p className="campus-notice campus-notice-warning mb-4" role="alert">
+                      Tu sesión ya no es válida. Inicia sesión de nuevo para continuar.
+                    </p>
+                  )}
+                  <AuthForm supabase={supabase} />
+                </>
               )}
             </div>
           </div>
         ) : (
           <div className="campus-workspace">
-            <Chat token={session.access_token} onUnauthorized={signOut} />
+            <Chat key={session.user.id} token={session.access_token} onUnauthorized={handleExpiredSession} />
             {me && <Billing token={session.access_token} plan={me.plan} notice={notice} />}
           </div>
         )}
