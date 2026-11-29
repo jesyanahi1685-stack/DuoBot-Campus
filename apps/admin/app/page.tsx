@@ -6,6 +6,7 @@ import AuthForm from "@/components/AuthForm";
 import Billing from "@/components/Billing";
 import Chat from "@/components/Chat";
 import LoginBackdrop from "@/components/LoginBackdrop";
+import Logo from "@/components/Logo";
 import { API_URL, APP } from "@/lib/config";
 import { getSupabase } from "@/lib/supabase";
 
@@ -72,12 +73,12 @@ export default function Home() {
   const signOut = () => supabase?.auth.signOut();
 
   return (
-    <div className={session ? "campus-shell" : "campus-shell campus-shell-login"} data-area={APP.key}>
+    <div className={session ? "campus-shell campus-shell-chat" : "campus-shell campus-shell-login"} data-area={APP.key}>
       {!session && <LoginBackdrop />}
       <header className="campus-header">
         <div className="campus-header-inner">
           <div className="campus-brand">
-            <span className="campus-mark" aria-hidden="true" />
+            <Logo size={32} className="campus-mark" aria-hidden="true" />
             <span className="campus-wordmark">DuoBot Campus</span>
             <span className="campus-area">Admin</span>
           </div>

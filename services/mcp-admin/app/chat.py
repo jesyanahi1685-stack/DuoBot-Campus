@@ -51,7 +51,7 @@ async def run_chat(messages: list[dict], authorization: str, llm=None, url: str 
             for _ in range(MAX_TURNS):
                 resp = await llm.messages.create(
                     model=settings.anthropic_model,
-                    max_tokens=1024,
+                    max_tokens=4096,
                     system=SYSTEM_PROMPT,
                     tools=tools,
                     messages=convo,
