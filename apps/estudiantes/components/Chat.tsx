@@ -1,41 +1,176 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { API_URL } from "@/lib/config";
 
 const examples = ["Resume el desempeño general de los estudiantes.", "Compara el desempeño por año de ingreso."];
 
 type Msg = { role: "user" | "assistant"; content: string };
+type Align = "left" | "right" | "center" | undefined;
+type Block =
+  | { type: "code"; text: string }
+  | { type: "heading"; level: number; text: string }
+  | { type: "table"; head: string[]; align: Align[]; rows: string[][] }
+  | { type: "ol"; start: number; items: string[] }
+  | { type: "ul"; items: string[] }
+  | { type: "hr" }
+  | { type: "p"; text: string };
+
+const FENCE = /^\s*(`{3,}|~{3,})/;
+const HEADING = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/;
+const ORDERED = /^\s*(\d+)[.)]\s+(.+)$/;
+const UNORDERED = /^\s*[-*+]\s+(.+)$/;
+const RULE = /^\s*([-*_])(\s*\1){2,}\s*$/;
+const SEPARATOR = /^\s*\|?\s*:?-{2,}:?\s*(?:\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+
+function splitRow(line: string): string[] {
+  let text = line.trim();
+  if (text.startsWith("|")) text = text.slice(1);
+  if (text.endsWith("|")) text = text.slice(0, -1);
+  return text.split("|").map((cell) => cell.trim());
+}
+
+function alignOf(cell: string): Align {
+  const c = cell.trim();
+  if (c.startsWith(":") && c.endsWith(":")) return "center";
+  if (c.endsWith(":")) return "right";
+  return undefined;
+}
+
+function parseBlocks(content: string): Block[] {
+  const lines = content.replace(/\r\n/g, "\n").split("\n");
+  const blocks: Block[] = [];
+  const isTableStart = (i: number) =>
+    i + 1 < lines.length && lines[i].includes("|") && lines[i + 1].includes("|") && SEPARATOR.test(lines[i + 1]);
+  const isSpecial = (i: number) =>
+    FENCE.test(lines[i]) ||
+    HEADING.test(lines[i]) ||
+    ORDERED.test(lines[i]) ||
+    UNORDERED.test(lines[i]) ||
+    RULE.test(lines[i]) ||
+    isTableStart(i);
+
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (!line.trim()) {
+      i += 1;
+      continue;
+    }
+
+    const fence = FENCE.exec(line);
+    if (fence) {
+      const close = new RegExp("^\\s*" + fence[1][0] + "{" + fence[1].length + ",}\\s*$");
+      const body: string[] = [];
+      i += 1;
+      while (i < lines.length && !close.test(lines[i])) body.push(lines[i++]);
+      i += 1;
+      blocks.push({ type: "code", text: body.join("\n") });
+      continue;
+    }
+
+    const heading = HEADING.exec(line);
+    if (heading) {
+      blocks.push({ type: "heading", level: heading[1].length, text: heading[2] });
+      i += 1;
+      continue;
+    }
+
+    if (RULE.test(line) && !isTableStart(i)) {
+      blocks.push({ type: "hr" });
+      i += 1;
+      continue;
+    }
+
+    if (isTableStart(i)) {
+      const head = splitRow(line);
+      const align = splitRow(lines[i + 1]).map(alignOf);
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length && lines[i].trim() && lines[i].includes("|")) rows.push(splitRow(lines[i++]));
+      blocks.push({ type: "table", head, align, rows });
+      continue;
+    }
+
+    const ordered = ORDERED.exec(line);
+    if (ordered) {
+      const items: string[] = [];
+      const start = Number(ordered[1]);
+      while (i < lines.length && ORDERED.test(lines[i])) items.push(ORDERED.exec(lines[i++])![2]);
+      blocks.push({ type: "ol", start, items });
+      continue;
+    }
+
+    if (UNORDERED.test(line)) {
+      const items: string[] = [];
+      while (i < lines.length && UNORDERED.test(lines[i])) items.push(UNORDERED.exec(lines[i++])![1]);
+      blocks.push({ type: "ul", items });
+      continue;
+    }
+
+    const paragraph: string[] = [];
+    while (i < lines.length && lines[i].trim() && (paragraph.length === 0 || !isSpecial(i))) paragraph.push(lines[i++]);
+    blocks.push({ type: "p", text: paragraph.join("\n") });
+  }
+  return blocks;
+}
+
+function Inline({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g);
+  return (
+    <>
+      {parts.map((part, index) => {
+        if (part.length > 4 && part.startsWith("**") && part.endsWith("**")) return <strong key={index}>{part.slice(2, -2)}</strong>;
+        if (part.length > 2 && part.startsWith("`") && part.endsWith("`")) return <code key={index}>{part.slice(1, -1)}</code>;
+        return <Fragment key={index}>{part}</Fragment>;
+      })}
+    </>
+  );
+}
 
 function AssistantMessage({ content }: { content: string }) {
-  const blocks = content.replace(/\r\n/g, "\n").split(/(^[ \t]*\x60{3,}[^\n]*\n[\s\S]*?^[ \t]*\x60{3,}[ \t]*(?=\n|$))/m);
-  const ordered = /^[ \t]*(\d+)[.)][ \t]+(.+)$/;
-  const unordered = /^[ \t]*[-*+][ \t]+(.+)$/;
-  const list = /(^[ \t]*\d+[.)][ \t]+[^\n]+(?:\n[ \t]*\d+[.)][ \t]+[^\n]+)*|^[ \t]*[-*+][ \t]+[^\n]+(?:\n[ \t]*[-*+][ \t]+[^\n]+)*)/m;
-
   return (
     <div className="campus-message-content">
-      {blocks.map((block, index) => {
-        if (index % 2 === 1) {
-          const code = block.split("\n").slice(1, -1).join("\n");
-          return <pre key={index} tabIndex={0} aria-label="Bloque de código"><code>{code}</code></pre>;
+      {parseBlocks(content).map((block, index) => {
+        switch (block.type) {
+          case "code":
+            return <pre key={index} tabIndex={0} aria-label="Bloque de código"><code>{block.text}</code></pre>;
+          case "heading": {
+            const Tag = block.level <= 2 ? "h3" : "h4";
+            return <Tag key={index}><Inline text={block.text} /></Tag>;
+          }
+          case "hr":
+            return <hr key={index} />;
+          case "ol":
+            return <ol key={index} start={block.start}>{block.items.map((item, n) => <li key={n}><Inline text={item} /></li>)}</ol>;
+          case "ul":
+            return <ul key={index}>{block.items.map((item, n) => <li key={n}><Inline text={item} /></li>)}</ul>;
+          case "table":
+            return (
+              <div key={index} className="campus-table-wrap" tabIndex={0} role="region" aria-label="Tabla de datos">
+                <table>
+                  <thead>
+                    <tr>
+                      {block.head.map((cell, n) => (
+                        <th key={n} scope="col" style={{ textAlign: block.align[n] }}><Inline text={cell} /></th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {block.rows.map((row, r) => (
+                      <tr key={r}>
+                        {block.head.map((_, n) => (
+                          <td key={n} style={{ textAlign: block.align[n] }}><Inline text={row[n] ?? ""} /></td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          default:
+            return <p key={index}><Inline text={block.text} /></p>;
         }
-
-        return block.split(list).map((section, part) => {
-          if (!section.trim()) return null;
-          const lines = section.split("\n");
-          const numbered = lines.map((line) => ordered.exec(line));
-          const bullets = lines.map((line) => unordered.exec(line));
-          const key = index + "-" + part;
-
-          if (numbered.every((item) => item !== null)) {
-            return <ol key={key} start={Number(numbered[0][1])}>{numbered.map((item, line) => <li key={line}>{item[2]}</li>)}</ol>;
-          }
-          if (bullets.every((item) => item !== null)) {
-            return <ul key={key}>{bullets.map((item, line) => <li key={line}>{item[1]}</li>)}</ul>;
-          }
-          return <p key={key}>{section.trim()}</p>;
-        });
       })}
     </div>
   );
@@ -56,6 +191,13 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
       log.current.scrollTop = log.current.scrollHeight;
     }
   }, [messages, loading]);
+
+  useEffect(() => {
+    const field = composer.current;
+    if (!field) return;
+    field.style.height = "auto";
+    field.style.height = `${Math.min(field.scrollHeight, 192)}px`;
+  }, [input]);
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
@@ -86,15 +228,11 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
 
   return (
     <section className="campus-thread" aria-labelledby="chat-title">
-      <header className="campus-thread-heading">
-        <h1 id="chat-title">Consulta estudiantil</h1>
-        <p>Conversación con DuoBot</p>
-      </header>
-      {messages.length === 0 && (
+      {messages.length === 0 ? (
         <div className="campus-thread-log">
           <div className="campus-thread-empty">
-            <h2>¿Qué quieres consultar?</h2>
-            <p>Elige un ejemplo o escribe una pregunta sobre el desempeño estudiantil.</p>
+            <h1 id="chat-title">Consulta estudiantil</h1>
+            <p>Conversación con DuoBot. Elige un ejemplo o escribe una pregunta sobre el desempeño estudiantil.</p>
             <div className="campus-suggestions">
               {examples.map((example) => (
                 <button
@@ -112,44 +250,48 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
             </div>
           </div>
         </div>
-      )}
-      <div
-        ref={log}
-        className={messages.length ? "campus-thread-log" : "sr-only"}
-        role="log"
-        aria-label="Mensajes de la conversación"
-        aria-relevant="additions"
-        tabIndex={messages.length ? 0 : undefined}
-        onScroll={(event) => {
-          const region = event.currentTarget;
-          followConversation.current = region.scrollHeight - region.scrollTop - region.clientHeight < 64;
-        }}
-      >
-        {messages.map((message, index) => (
-          <article
-            key={index}
-            className={message.role === "user" ? "campus-message campus-message-user" : "campus-message"}
+      ) : (
+        <>
+          <h1 id="chat-title" className="sr-only">Consulta estudiantil</h1>
+          <div
+            ref={log}
+            className="campus-thread-log"
+            role="log"
+            aria-label="Mensajes de la conversación"
+            aria-relevant="additions"
+            tabIndex={0}
+            onScroll={(event) => {
+              const region = event.currentTarget;
+              followConversation.current = region.scrollHeight - region.scrollTop - region.clientHeight < 64;
+            }}
           >
-            <p className="campus-message-label">{message.role === "user" ? "Tú" : "DuoBot"}</p>
-            {message.role === "assistant" ? (
-              <AssistantMessage content={message.content} />
-            ) : (
-              <div className="campus-message-content"><p>{message.content}</p></div>
-            )}
-          </article>
-        ))}
-      </div>
+            {messages.map((message, index) => (
+              <article
+                key={index}
+                className={message.role === "user" ? "campus-message campus-message-user" : "campus-message"}
+              >
+                <p className="campus-message-label">{message.role === "user" ? "Tú" : "DuoBot"}</p>
+                {message.role === "assistant" ? (
+                  <AssistantMessage content={message.content} />
+                ) : (
+                  <div className="campus-message-content"><p>{message.content}</p></div>
+                )}
+              </article>
+            ))}
+          </div>
+        </>
+      )}
       <div className="campus-thread-feedback">
-        <div role="status">{loading && <p className="campus-notice campus-notice-info">DuoBot está preparando una respuesta…</p>}</div>
+        <div role="status">{loading && <p className="campus-subtle">DuoBot está preparando una respuesta…</p>}</div>
         {error && <p className="campus-notice campus-notice-error" role="alert">{error}</p>}
       </div>
       <form onSubmit={send} className="campus-composer">
-        <div className="campus-field">
-          <label htmlFor="chat-question" className="campus-label">Tu pregunta</label>
+        <div className="campus-composer-box">
+          <label htmlFor="chat-question" className="sr-only">Tu pregunta</label>
           <textarea
             ref={composer}
             id="chat-question"
-            rows={2}
+            rows={1}
             value={input}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(event) => {
@@ -160,12 +302,20 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
             }}
             maxLength={4000}
             placeholder="Escribe tu consulta…"
-            className="campus-control"
+            className="campus-composer-input"
           />
+          <button
+            type="submit"
+            disabled={loading || !input.trim()}
+            className="campus-button campus-send"
+            aria-label={loading ? "Enviando" : "Enviar"}
+            title="Enviar"
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 19V5M5 12l7-7 7 7" />
+            </svg>
+          </button>
         </div>
-        <button type="submit" disabled={loading || !input.trim()} className="campus-button">
-          {loading ? "Enviando…" : "Enviar"}
-        </button>
       </form>
     </section>
   );
