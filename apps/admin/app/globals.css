@@ -2,6 +2,25 @@
 @tailwind components;
 @tailwind utilities;
 
+@font-face {
+  font-family: "Geist Sans";
+  src: url("./fonts/Geist-SemiBold.woff2") format("woff2");
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+}
+
+html, body, .campus-thread-log { scrollbar-width: none; }
+html::-webkit-scrollbar, body::-webkit-scrollbar, .campus-thread-log::-webkit-scrollbar { display: none; }
+
+.campus-intro h1,
+.campus-auth h2,
+.campus-thread h1,
+.campus-message-content :is(h3, h4) {
+  font-family: "Geist Sans", system-ui, "Segoe UI", sans-serif;
+  font-weight: 600;
+}
+
 :root {
   color-scheme: dark;
   --canvas: #09090B;
@@ -11,10 +30,10 @@
   --control: #696972;
   --ink: #FAFAFA;
   --muted: #A1A1AA;
-  --action: #38BDF8;
-  --action-hover: #7DD3FC;
-  --on-action: #08202C;
-  --focus: #38BDF8;
+  --action: #38E0BC;
+  --action-hover: #73EBCF;
+  --on-action: #09251F;
+  --focus: #38E0BC;
   --accent: #2DD4BF;
   --soft: #202025;
   --error: #FDA4AF;
@@ -24,7 +43,7 @@
   --warning: #FCD78C;
   --warning-bg: #2A2115;
   --grid-line: #FFFFFF0A;
-  --glow: #38BDF810;
+  --glow: #38E0BC10;
   --shadow: 0 20px 60px #00000038;
 }
 
@@ -38,10 +57,10 @@
     --control: #737681;
     --ink: #16171A;
     --muted: #525762;
-    --action: #036B92;
-    --action-hover: #075675;
+    --action: #087568;
+    --action-hover: #065B50;
     --on-action: #FFFFFF;
-    --focus: #036B92;
+    --focus: #087568;
     --accent: #08776E;
     --soft: #E7E9ED;
     --error: #A12735;
@@ -51,7 +70,7 @@
     --warning: #76520C;
     --warning-bg: #FFF4DA;
     --grid-line: #2027360C;
-    --glow: #036B920C;
+    --glow: #0875680C;
     --shadow: 0 20px 60px #20273612;
   }
 }
@@ -143,8 +162,7 @@ body {
 .campus-intro h1 {
   font-size: clamp(1.75rem, 3.4vw, 2.5rem);
   line-height: 1.12;
-  letter-spacing: -.045em;
-  font-weight: 720;
+  letter-spacing: -.025em;
   text-wrap: balance;
 }
 .campus-intro p {
@@ -167,7 +185,7 @@ body {
   .campus-login-form { padding: 24px; }
 }
 .campus-auth { display: grid; gap: 16px; }
-.campus-auth h2, .campus-thread h1 { font-size: clamp(1.375rem, 3vw, 1.875rem); font-weight: 720; letter-spacing: -.035em; line-height: 1.2; }
+.campus-auth h2, .campus-thread h1 { font-size: clamp(1.375rem, 3vw, 1.875rem); letter-spacing: -.02em; line-height: 1.2; }
 .campus-auth p, .campus-thread-heading p, .campus-thread-empty p { color: var(--muted); }
 .campus-field { display: grid; gap: 6px; min-width: 0; }
 .campus-label { font-size: .875rem; font-weight: 650; }
@@ -235,7 +253,7 @@ body {
 }
 .campus-thread-log:focus-visible { outline-offset: -3px; }
 .campus-thread-empty { display: grid; gap: 12px; margin-block: auto; max-width: 46rem; }
-.campus-thread-empty h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); font-weight: 720; letter-spacing: -.045em; line-height: 1.1; text-wrap: balance; }
+.campus-thread-empty h1 { font-size: clamp(1.75rem, 4vw, 2.5rem); letter-spacing: -.025em; line-height: 1.1; text-wrap: balance; }
 .campus-thread-empty p { color: var(--muted); line-height: 1.6; }
 .campus-suggestions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 .campus-suggestions button { text-align: start; font-size: .875rem; }
@@ -269,7 +287,7 @@ body {
 }
 .campus-message-content code { font-family: ui-monospace, Consolas, monospace; }
 .campus-message-content :is(p, ul, ol, h3, h4) { max-width: 75ch; }
-.campus-message-content :is(h3, h4) { font-weight: 700; letter-spacing: -.02em; line-height: 1.3; }
+.campus-message-content :is(h3, h4) { letter-spacing: -.015em; line-height: 1.3; }
 .campus-message-content h3 { font-size: 1.25rem; margin-top: 6px; }
 .campus-message-content h4 { font-size: 1.0625rem; }
 .campus-message-content hr { border: 0; border-top: 1px solid var(--line); }
