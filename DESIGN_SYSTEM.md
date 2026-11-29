@@ -34,7 +34,7 @@ Usar 4, 8, 12, 16, 24, 32, 48 y 64 px como escala base, bordes de 1 px, radios d
 
 ## Componentes y estados
 
-- **Acceso.** Una columna de hasta 27 rem, con título y descripción encima del formulario. Etiquetas persistentes, autocompletado, validación visible y anuncios de error o confirmación.
+- **Acceso.** Tarjeta horizontal de hasta 60 rem, traslúcida con desenfoque de fondo: descripción a la izquierda y formulario de acceso o registro a la derecha, sin desplazamiento vertical en escritorio. Bajo 768 px se apila en una columna de hasta 27 rem. Fondo animado GhostFibers (WebGL, de React Bits) solo en la pantalla de acceso; respeta `prefers-reduced-motion` y el tema claro. Sin WebGL2 o sin `backdrop-filter`, la tarjeta queda opaca sobre el fondo liso. Etiquetas persistentes, autocompletado, validación visible y anuncios de error o confirmación.
 - **Encabezado.** Marca compacta, área visible y acciones de cuenta existentes. Permitir que la información de cuenta se reorganice en pantallas estrechas.
 - **Conversación.** Mensajes propios en gris elevado. Respuestas sobre la superficie del chat, identificadas por autor. Mantener párrafos y saltos, renderizar listas simples y mostrar código cercado en bloques con desplazamiento propio y foco de teclado. Mostrar el resto como texto.
 - **Composición.** Campo integrado en la conversación y envío con cian. Intro envía y Mayús + Intro agrega una línea. Las sugerencias por área rellenan el campo y permiten editar antes del envío.
