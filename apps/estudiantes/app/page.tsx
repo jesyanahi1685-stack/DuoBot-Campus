@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import AuthForm from "@/components/AuthForm";
 import Billing from "@/components/Billing";
 import Chat from "@/components/Chat";
 import LoginBackdrop from "@/components/LoginBackdrop";
 import Logo from "@/components/Logo";
+import StaggeredMenu from "@/components/StaggeredMenu";
 import { API_URL, APP } from "@/lib/config";
 import { getSupabase } from "@/lib/supabase";
 
@@ -18,6 +19,8 @@ export default function Home() {
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const [notice, setNotice] = useState<{ text: string; tone: "info" | "warning" | "success" } | null>(null);
 
   useEffect(() => {
@@ -28,6 +31,7 @@ export default function Home() {
     });
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === "SIGNED_IN") setSessionExpired(false);
+      if (event === "SIGNED_OUT") setMenuOpen(false);
       setSession(s);
     });
     return () => data.subscription.unsubscribe();
@@ -75,6 +79,10 @@ export default function Home() {
   }, [session, fetchMe]);
 
   const signOut = () => supabase?.auth.signOut();
+  const closeMenu = useCallback(() => {
+    setMenuOpen(false);
+    menuButton.current?.focus();
+  }, []);
   const handleExpiredSession = () => {
     setSessionExpired(true);
     return signOut();
@@ -86,6 +94,19 @@ export default function Home() {
       <header className="campus-header">
         <div className="campus-header-inner">
           <div className="campus-brand">
+            {session && (
+              <button
+                ref={menuButton}
+                type="button"
+                className="campus-button campus-menu-toggle"
+                aria-label="Menú del chat"
+                aria-expanded={menuOpen}
+                aria-controls="campus-chat-menu"
+                onClick={() => setMenuOpen((open) => !open)}
+              >
+                <span aria-hidden="true" className="campus-menu-icon" />
+              </button>
+            )}
             <Logo size={32} className="campus-mark" aria-hidden="true" />
             <span className="campus-wordmark">DuoBot Campus</span>
             <span className="campus-area">Estudiantes</span>
@@ -128,9 +149,23 @@ export default function Home() {
             </div>
           </div>
         ) : (
-          <div className="campus-workspace">
-            <Chat key={session.user.id} token={session.access_token} onUnauthorized={handleExpiredSession} />
-            {me && <Billing token={session.access_token} plan={me.plan} notice={notice} />}
+          <div className="campus-workspace" data-menu-open={menuOpen}>
+            <StaggeredMenu open={menuOpen} onClose={closeMenu}>
+              {me && <Billing key={session.user.id} token={session.access_token} plan={me.plan} />}
+            </StaggeredMenu>
+            <div
+              className="campus-conversation"
+              onFocus={() => {
+                if (menuOpen && window.matchMedia("(max-width: 800px)").matches) setMenuOpen(false);
+              }}
+            >
+              {notice && (
+                <div className="campus-checkout-feedback">
+                  <p className={`campus-notice campus-notice-${notice.tone}`} role="status">{notice.text}</p>
+                </div>
+              )}
+              <Chat key={session.user.id} token={session.access_token} onUnauthorized={handleExpiredSession} />
+            </div>
           </div>
         )}
       </main>

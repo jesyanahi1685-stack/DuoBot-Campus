@@ -298,26 +298,24 @@ body {
 .campus-table-wrap th { background: var(--raised); font-weight: 650; white-space: nowrap; }
 .campus-table-wrap tbody tr:last-child td { border-bottom: 0; }
 .campus-thread-feedback { padding-inline: max(16px, calc((100% - var(--thread-width)) / 2)); }
-.campus-composer { padding: 8px max(16px, calc((100% - var(--thread-width)) / 2)); }
+.campus-composer {
+  padding: 8px max(16px, calc((100% - var(--thread-width)) / 2)) max(14px, env(safe-area-inset-bottom));
+}
 .campus-composer-box {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: end;
-  gap: 8px;
-  padding: 8px 8px 8px 16px;
-  border: 1px solid var(--control);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 22px;
+  background: var(--raised);
 }
-.campus-composer-box:focus-within { outline: 2px solid var(--focus); outline-offset: 3px; border-color: var(--focus); }
+.campus-composer-box:has(.campus-composer-input:focus-visible) { outline: 2px solid var(--focus); outline-offset: 3px; }
 .campus-composer-input {
   display: block;
   width: 100%;
   min-width: 0;
   min-height: 44px;
   max-height: 12rem;
-  padding: 10px 0;
+  padding: 10px 6px;
   border: 0;
   outline: 0;
   resize: none;
@@ -328,7 +326,7 @@ body {
   line-height: 1.5;
 }
 .campus-composer-input::placeholder { color: var(--muted); opacity: 1; }
-.campus-send { width: 44px; padding: 0; border-radius: 10px; flex: none; }
+.campus-send { width: 44px; padding: 0; border-radius: 50%; flex: none; }
 .campus-account, .campus-plan { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; min-width: 0; overflow-wrap: anywhere; font-size: .875rem; }
 .campus-account { color: var(--muted); }
 .campus-account > p { min-width: 0; }

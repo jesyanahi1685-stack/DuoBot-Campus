@@ -1,6 +1,8 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState } from "react";
+import PromptBar from "./PromptBar";
+import ThoughtLine from "./ThoughtLine";
 import { API_URL } from "@/lib/config";
 
 const MAX_QUESTION_LENGTH = 4000;
@@ -313,15 +315,13 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
       <div className="campus-thread-feedback">
         <div role="status">
           {loading && (
-            <p className="campus-subtle">
-              {slow ? "La consulta sigue en curso. No necesitas volver a enviarla." : "DuoBot está preparando una respuesta…"}
-            </p>
+            <ThoughtLine slow={slow} />
           )}
         </div>
         {error && <p className="campus-notice campus-notice-error" role="alert">{error}</p>}
       </div>
       <form onSubmit={send} className="campus-composer">
-        <div className="campus-composer-box">
+        <PromptBar busy={loading} canSend={Boolean(input.trim())}>
           <label htmlFor="chat-question" className="sr-only">Tu pregunta</label>
           <textarea
             ref={composer}
@@ -341,18 +341,7 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
             placeholder="Escribe tu consulta…"
             className="campus-composer-input"
           />
-          <button
-            type="submit"
-            disabled={loading || !input.trim()}
-            className="campus-button campus-send"
-            aria-label={loading ? "Enviando" : "Enviar"}
-            title="Enviar"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.25" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M12 19V5M5 12l7-7 7 7" />
-            </svg>
-          </button>
-        </div>
+        </PromptBar>
         {nearLimit && (
           <p id="chat-question-length" className="campus-subtle mt-2 text-right">
             {input.length} de {MAX_QUESTION_LENGTH} caracteres
