@@ -15,7 +15,7 @@ export default function Home() {
   const [session, setSession] = useState<Session | null>(null);
   const [ready, setReady] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; tone: "info" | "warning" | "success" } | null>(null);
 
   useEffect(() => {
     if (!supabase) return setReady(true);
@@ -47,10 +47,10 @@ export default function Home() {
       let current = await fetchMe(token);
       if (cancelled) return;
       setMe(current);
-      if (checkout === "cancel") return setNotice("El pago se canceló. No se hizo ningún cargo.");
+      if (checkout === "cancel") return setNotice({ text: "El pago se canceló. No se hizo ningún cargo.", tone: "info" });
       if (checkout !== "success") return;
       // El plan cambia cuando Stripe avisa por webhook: puede tardar unos segundos.
-      setNotice("Pago recibido. Actualizando tu plan…");
+      setNotice({ text: "Pago recibido. Actualizando tu plan…", tone: "info" });
       for (let i = 0; i < 8 && current?.plan !== "premium"; i++) {
         await new Promise((resolve) => setTimeout(resolve, 2000));
         if (cancelled) return;
@@ -59,8 +59,8 @@ export default function Home() {
       }
       setNotice(
         current?.plan === "premium"
-          ? "¡Listo! Tu plan Premium está activo."
-          : "Aún no vemos la confirmación del pago. Recarga la página en unos minutos."
+          ? { text: "Tu plan Premium está activo.", tone: "success" }
+          : { text: "El pago sigue pendiente de confirmación. Recarga la página en unos minutos.", tone: "warning" }
       );
     })();
     return () => {
@@ -71,41 +71,52 @@ export default function Home() {
   const signOut = () => supabase?.auth.signOut();
 
   return (
-    <main className="mx-auto flex min-h-screen max-w-2xl flex-col gap-4 px-6 py-8">
-      <header className="flex items-start justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-semibold">{APP.title}</h1>
-          <p className="text-sm text-slate-600 dark:text-slate-400">{APP.description}</p>
-        </div>
-        {session && (
-          <div className="text-right text-sm">
-            <p>{me?.email ?? session.user.email}</p>
-            {me && (
-              <p className="text-slate-500">
-                rol: {me.role} · plan: {me.plan}
-              </p>
-            )}
-            <button onClick={signOut} className="underline">
-              Cerrar sesión
-            </button>
+    <div className="campus-shell" data-area={APP.key}>
+      <header className="campus-header">
+        <div className="campus-header-inner">
+          <div className="campus-brand">
+            <span className="campus-mark" aria-hidden="true" />
+            <span className="campus-wordmark">DuoBot Campus</span>
+            <span className="campus-area">Estudiantes</span>
           </div>
-        )}
+          {session && (
+            <div className="campus-account">
+              <p>{me?.email ?? session.user.email}{me && <> · Rol: {me.role}</>}</p>
+              <button type="button" onClick={signOut} className="campus-button campus-button-text">
+                Cerrar sesión
+              </button>
+            </div>
+          )}
+        </div>
       </header>
 
-      {!ready ? (
-        <p className="text-sm text-slate-500">Cargando…</p>
-      ) : !supabase ? (
-        <p className="rounded-md border border-amber-400 p-4 text-sm">
-          Falta configurar NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY (ver .env.example).
-        </p>
-      ) : !session ? (
-        <AuthForm supabase={supabase} />
-      ) : (
-        <>
-          {me && <Billing token={session.access_token} plan={me.plan} notice={notice} />}
-          <Chat token={session.access_token} onUnauthorized={signOut} />
-        </>
-      )}
-    </main>
+      <main className={session ? "campus-main campus-main-signed" : "campus-main"}>
+        {!ready || !supabase || !session ? (
+          <div className="campus-login">
+            <section className="campus-intro" aria-labelledby="campus-intro-title">
+              <span className="campus-intro-rail" aria-hidden="true" />
+              <h1 id="campus-intro-title">Entiende el desempeño estudiantil.</h1>
+              <p>Consulta el desempeño estudiantil y pide que te expliquemos los resultados.</p>
+            </section>
+            <div className="campus-login-form">
+              {!ready ? (
+                <p className="campus-subtle" role="status">Comprobando tu sesión…</p>
+              ) : !supabase ? (
+                <p className="campus-notice campus-notice-warning" role="status">
+                  El acceso no está disponible. Falta configurar NEXT_PUBLIC_SUPABASE_URL y NEXT_PUBLIC_SUPABASE_ANON_KEY (ver .env.example).
+                </p>
+              ) : (
+                <AuthForm supabase={supabase} />
+              )}
+            </div>
+          </div>
+        ) : (
+          <div className="campus-workspace">
+            <Chat token={session.access_token} onUnauthorized={signOut} />
+            {me && <Billing token={session.access_token} plan={me.plan} notice={notice} />}
+          </div>
+        )}
+      </main>
+    </div>
   );
 }

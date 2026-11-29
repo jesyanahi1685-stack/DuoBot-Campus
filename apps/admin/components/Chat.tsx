@@ -1,7 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { API_URL } from "@/lib/config";
+
+const examples = ["Resume la operación del campus por año.", "Dame un resumen de la operación por carrera."];
 
 type Msg = { role: "user" | "assistant"; content: string };
 
@@ -11,11 +13,22 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+  const followConversation = useRef(true);
+
+  useEffect(() => {
+    if (log.current && followConversation.current) {
+      log.current.scrollTop = log.current.scrollHeight;
+    }
+  }, [messages, loading]);
+
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const text = input.trim();
     if (!text || loading) return;
     const next: Msg[] = [...messages, { role: "user", content: text }];
+    followConversation.current = true;
     setMessages(next);
     setInput("");
     setError(null);
@@ -28,52 +41,94 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
       });
       if (res.status === 401) return onUnauthorized();
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.detail ?? "No se pudo obtener respuesta");
+      if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "No pudimos obtener una respuesta.");
       setMessages([...next, { role: "assistant", content: data.reply }]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error inesperado");
+      setError(err instanceof Error && !(err instanceof TypeError) ? err.message : "No pudimos conectar. Vuelve a intentarlo.");
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-3">
-      <div className="flex min-h-[320px] flex-1 flex-col gap-2 overflow-y-auto rounded-md border border-slate-300 p-3 dark:border-slate-700">
-        {messages.length === 0 && (
-          <p className="text-sm text-slate-500">Prueba con: “¿Cuál es mi plan?” o “¿Qué rol tengo?”</p>
-        )}
-        {messages.map((m, i) => (
-          <div
-            key={i}
-            className={`max-w-[85%] whitespace-pre-wrap rounded-md px-3 py-2 text-sm ${
-              m.role === "user"
-                ? "self-end bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900"
-                : "self-start bg-slate-100 dark:bg-slate-800"
-            }`}
-          >
-            {m.content}
+    <section className="campus-thread" aria-labelledby="chat-title">
+      <header className="campus-thread-heading">
+        <h1 id="chat-title">Consulta administrativa</h1>
+        <p>Conversación con DuoBot</p>
+      </header>
+      {messages.length === 0 && (
+        <div className="campus-thread-log">
+          <div className="campus-thread-empty">
+            <h2>¿Qué quieres consultar?</h2>
+            <p>Elige un ejemplo o escribe una pregunta sobre la operación del campus.</p>
+            <div className="campus-suggestions">
+              {examples.map((example) => (
+                <button
+                  key={example}
+                  type="button"
+                  className="campus-button campus-button-secondary"
+                  onClick={() => {
+                    setInput(example);
+                    composer.current?.focus();
+                  }}
+                >
+                  {example}
+                </button>
+              ))}
+            </div>
           </div>
+        </div>
+      )}
+      <div
+        ref={log}
+        className={messages.length ? "campus-thread-log" : "sr-only"}
+        role="log"
+        aria-label="Mensajes de la conversación"
+        aria-relevant="additions"
+        tabIndex={messages.length ? 0 : undefined}
+        onScroll={(event) => {
+          const region = event.currentTarget;
+          followConversation.current = region.scrollHeight - region.scrollTop - region.clientHeight < 64;
+        }}
+      >
+        {messages.map((message, index) => (
+          <article
+            key={index}
+            className={message.role === "user" ? "campus-message campus-message-user" : "campus-message"}
+          >
+            <p className="campus-message-label">{message.role === "user" ? "Tú" : "DuoBot"}</p>
+            <p className="campus-message-content">{message.content}</p>
+          </article>
         ))}
-        {loading && <p className="text-sm text-slate-500">Pensando…</p>}
       </div>
-      {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
-      <form onSubmit={send} className="flex gap-2">
-        <input
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          maxLength={4000}
-          placeholder="Escribe tu pregunta…"
-          className="flex-1 rounded-md border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
-        />
-        <button
-          type="submit"
-          disabled={loading}
-          className="rounded-md bg-slate-900 px-4 py-2 text-white disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900"
-        >
-          Enviar
+      <div className="campus-thread-feedback">
+        <div role="status">{loading && <p className="campus-notice campus-notice-info">DuoBot está preparando una respuesta…</p>}</div>
+        {error && <p className="campus-notice campus-notice-error" role="alert">{error}</p>}
+      </div>
+      <form onSubmit={send} className="campus-composer">
+        <div className="campus-field">
+          <label htmlFor="chat-question" className="campus-label">Tu pregunta</label>
+          <textarea
+            ref={composer}
+            id="chat-question"
+            rows={2}
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                event.currentTarget.form?.requestSubmit();
+              }
+            }}
+            maxLength={4000}
+            placeholder="Escribe tu consulta…"
+            className="campus-control"
+          />
+        </div>
+        <button type="submit" disabled={loading || !input.trim()} className="campus-button">
+          {loading ? "Enviando…" : "Enviar"}
         </button>
       </form>
-    </div>
+    </section>
   );
 }

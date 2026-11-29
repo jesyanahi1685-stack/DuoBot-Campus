@@ -7,7 +7,7 @@ export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [mode, setMode] = useState<"login" | "signup">("login");
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; error?: boolean } | null>(null);
   const [loading, setLoading] = useState(false);
 
   async function submit(e: React.FormEvent) {
@@ -19,44 +19,83 @@ export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
         ? await supabase.auth.signInWithPassword({ email, password })
         : await supabase.auth.signUp({ email, password });
     setLoading(false);
-    if (error) setMessage(error.message);
-    else if (mode === "signup" && !data.session) setMessage("Revisa tu correo para confirmar la cuenta.");
+    if (error) {
+      const messages: Record<string, string> = {
+        invalid_credentials: "Revisa tu correo y contraseña e inténtalo de nuevo.",
+        email_not_confirmed: "Confirma tu correo antes de iniciar sesión.",
+        user_already_exists: "Ya existe una cuenta con ese correo. Intenta iniciar sesión.",
+        weak_password: "Elige una contraseña más segura e inténtalo de nuevo.",
+        over_email_send_rate_limit: "Espera unos minutos antes de pedir otro correo.",
+        over_request_rate_limit: "Espera unos minutos antes de volver a intentarlo.",
+      };
+      setMessage({
+        text: (error.code && messages[error.code]) || (mode === "login"
+          ? "No pudimos iniciar sesión. Inténtalo de nuevo."
+          : "No pudimos crear tu cuenta. Inténtalo de nuevo."),
+        error: true,
+      });
+    } else if (mode === "signup" && !data.session) {
+      setMessage({ text: "Revisa tu correo para confirmar la cuenta." });
+    }
   }
 
+  const signingIn = mode === "login";
+
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3">
-      <input
-        type="email"
-        required
-        value={email}
-        onChange={(e) => setEmail(e.target.value)}
-        placeholder="Correo"
-        className="rounded-md border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
-      />
-      <input
-        type="password"
-        required
-        minLength={6}
-        value={password}
-        onChange={(e) => setPassword(e.target.value)}
-        placeholder="Contraseña"
-        className="rounded-md border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700"
-      />
-      <button
-        type="submit"
-        disabled={loading}
-        className="rounded-md bg-slate-900 px-3 py-2 text-white disabled:opacity-60 dark:bg-slate-100 dark:text-slate-900"
-      >
-        {mode === "login" ? "Iniciar sesión" : "Crear cuenta"}
+    <form onSubmit={submit} className="campus-auth" aria-labelledby="auth-title">
+      <div>
+        <h2 id="auth-title">{signingIn ? "Inicia sesión" : "Crea tu cuenta"}</h2>
+        <p className="mt-2 text-sm">{signingIn ? "Usa tu correo y contraseña para continuar." : "Usa tu correo para crear una cuenta."}</p>
+      </div>
+      <div className="campus-field">
+        <label htmlFor="auth-email" className="campus-label">Correo electrónico</label>
+        <input
+          id="auth-email"
+          name="email"
+          type="email"
+          autoComplete="email"
+          required
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          className="campus-control"
+        />
+      </div>
+      <div className="campus-field">
+        <label htmlFor="auth-password" className="campus-label">Contraseña</label>
+        <input
+          id="auth-password"
+          name="password"
+          type="password"
+          autoComplete={signingIn ? "current-password" : "new-password"}
+          aria-describedby={signingIn ? undefined : "auth-password-help"}
+          required
+          minLength={6}
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          className="campus-control"
+        />
+        {!signingIn && <p id="auth-password-help" className="campus-subtle">Usa al menos 6 caracteres.</p>}
+      </div>
+      <div className="sr-only" role="status">{loading ? "Procesando la solicitud…" : ""}</div>
+      {message && (
+        <p role={message.error ? "alert" : "status"} className={`campus-notice campus-notice-${message.error ? "error" : "info"}`}>
+          {message.text}
+        </p>
+      )}
+      <button type="submit" disabled={loading} className="campus-button">
+        {signingIn ? (loading ? "Iniciando sesión…" : "Iniciar sesión") : (loading ? "Creando cuenta…" : "Crear cuenta")}
       </button>
       <button
         type="button"
-        onClick={() => setMode(mode === "login" ? "signup" : "login")}
-        className="text-sm text-slate-600 underline dark:text-slate-400"
+        disabled={loading}
+        onClick={() => {
+          setMode(signingIn ? "signup" : "login");
+          setMessage(null);
+        }}
+        className="campus-button campus-button-text justify-self-start"
       >
-        {mode === "login" ? "¿No tienes cuenta? Regístrate" : "¿Ya tienes cuenta? Inicia sesión"}
+        {signingIn ? "¿No tienes cuenta? Regístrate" : "¿Ya tienes cuenta? Inicia sesión"}
       </button>
-      {message && <p className="text-sm text-amber-700 dark:text-amber-400">{message}</p>}
     </form>
   );
 }
