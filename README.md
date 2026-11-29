@@ -1,6 +1,9 @@
 <div align="center">
 
-# DuoBot Campus
+<p align="center">
+  <img src="assets/logo.svg" alt="Logo" width="100">
+</p>
+<h1 align="center">DuoBot Campus</h1>
 
 ### Dos asistentes de IA que convierten los datos del campus en decisiones
 
