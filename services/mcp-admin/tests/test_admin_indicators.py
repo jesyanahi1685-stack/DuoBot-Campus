@@ -20,6 +20,7 @@ from mcp.client.streamable_http import streamablehttp_client
 from pymongo.errors import OperationFailure, ServerSelectionTimeoutError
 
 from app import chat, db
+from app.career_catalog import CareerId, resolve_career_id
 from app.config import settings
 from app.models import Profile
 from app.tools import admin_indicators
@@ -117,22 +118,26 @@ def test_discovery_and_catalog(mcp_url):
     tools = asyncio.run(_mcp(mcp_url, None))
     assert {"ping", "get_user_profile", "get_subscription_status", TOOL} <= tools.keys()
     assert tools[TOOL]["additionalProperties"] is False
-    assert set(tools[TOOL]["properties"]) == {"year", "month", "career_id"}
+    properties = tools[TOOL]["properties"]
+    assert set(properties) == {"year", "month", "career_id", "career_name"}
     catalog = json.loads((DATA / "seed" / "shared" / "carreras.json").read_text(encoding="utf-8"))
-    assert {career["career_id"] for career in catalog} == set(get_args(admin_indicators.CareerId))
+    assert {career["career_id"] for career in catalog} == set(get_args(CareerId))
+    assert {"type": "string", "enum": list(get_args(CareerId))} in properties["career_id"]["anyOf"]
+    for career in catalog:
+        assert resolve_career_id(None, career["career"]) == career["career_id"]
 
 
 @pytest.mark.parametrize("kind", ["missing", "invalid", "expired"])
 def test_requires_authentication(mcp_url, make_token, mongo, kind):
     token = {"missing": None, "invalid": "invalid-token", "expired": make_token(expires_in=-60)}[kind]
-    result = _call(mcp_url, token, year=2025)
+    result = _call(mcp_url, token, year=2025, career_name="Ingeniería Ambiental")
     assert result.isError and "authentication_required" in result.content[0].text
     mongo.connect.assert_not_called()
 
 
 @pytest.mark.parametrize("user", ["indicators-user", "indicators-no-profile"])
 def test_requires_admin_and_never_creates_a_profile(mcp_url, make_token, profiles, mongo, user):
-    result = _call(mcp_url, make_token(sub=user), year=2025)
+    result = _call(mcp_url, make_token(sub=user), year=2025, career_name="Ingeniería Ambiental")
     assert result.isError and "permission_denied" in result.content[0].text
     mongo.connect.assert_not_called()
     with db.SessionLocal() as session:
@@ -142,11 +147,38 @@ def test_requires_admin_and_never_creates_a_profile(mcp_url, make_token, profile
 
 @pytest.mark.parametrize("args", [
     {}, {"year": 2026}, {"year": "2025"}, {"year": {"$eq": 2025}}, {"year": 2025, "month": 13},
-    {"year": 2025, "career_id": "1"}, {"year": 2025, "pipeline": []}, {"year": 2025, "ctx": {}},
+    {"year": 2025, "career_id": "1"}, {"year": 2025, "career_id": 2}, {"year": 2025, "career_id": "11"},
+    {"year": 2025, "career_name": 2}, {"year": 2025, "pipeline": []}, {"year": 2025, "ctx": {}},
 ])
 def test_rejects_invalid_arguments(mcp_url, admin_token, mongo, args):
     result = _call(mcp_url, admin_token, **args)
     assert result.isError and "validation error" in result.content[0].text.lower()
+    mongo.connect.assert_not_called()
+
+
+@pytest.mark.parametrize("name, career_id", [
+    ("  INGENIERIA   ELECTRONICA  ", "02"),
+    ("Ingeniería Eléctrica", "06"),
+])
+def test_name_and_code_select_same_career(mcp_url, admin_token, mongo, name, career_id):
+    filters = {"year": 2025, "month": 3}
+    by_name = _data(_call(mcp_url, admin_token, **filters, career_name=name))
+    assert mongo.collection.find.call_args.args[0]["career_id"] == {"$in": [career_id]}
+    assert by_name["career_id"] == career_id
+    assert by_name == _data(_call(mcp_url, admin_token, **filters, career_id=career_id))
+    assert by_name == _data(_call(mcp_url, admin_token, **filters, career_id=career_id, career_name=name))
+
+
+@pytest.mark.parametrize("args, error", [
+    ({"career_name": "Ingeniería Ambiental"}, "career_not_found"),
+    ({"career_name": "Electrónica"}, "career_not_found"),
+    ({"career_name": " "}, "career_not_found"),
+    ({"career_name": "Ingeniería Ambiental", "career_id": "02"}, "career_not_found"),
+    ({"career_name": "Ingeniería Electrónica", "career_id": "06"}, "career_mismatch"),
+])
+def test_career_errors_do_not_query_mongo(mcp_url, admin_token, mongo, args, error):
+    result = _call(mcp_url, admin_token, year=2025, **args)
+    assert result.isError and error in result.content[0].text
     mongo.connect.assert_not_called()
 
 
@@ -192,19 +224,29 @@ def test_mongo_errors(mcp_url, admin_token, mongo, error, code):
     assert "internal detail" not in result.content[0].text
 
 
-def test_chat_calls_new_tool(mcp_url, admin_token, mongo, monkeypatch):
+def test_chat_queries_career_by_name(mcp_url, admin_token, mongo, monkeypatch):
+    row = next(row for row in mongo.rows if row["career_id"] == "02" and row["month"] == 3)
+    mongo.rows.append({**row, "year": 2024, "budget_mxn": 231300, "expenses_mxn": 335385})
     calls = []
 
     async def create(**kwargs):
         calls.append(kwargs)
         if len(calls) == 1:
-            assert TOOL in {tool["name"] for tool in kwargs["tools"]}
-            query = SimpleNamespace(type="tool_use", id="tu_1", name=TOOL, input={"year": 2025, "career_id": "01"})
+            tool = next(tool for tool in kwargs["tools"] if tool["name"] == TOOL)
+            assert "career_name" in tool["input_schema"]["properties"]
+            assert "career_not_found" in tool["description"]
+            query = SimpleNamespace(
+                type="tool_use", id="tu_1", name=TOOL,
+                input={"year": 2024, "month": 3, "career_name": "Ingeniería Electrónica"},
+            )
             return SimpleNamespace(stop_reason="tool_use", content=[query])
         tool_result = kwargs["messages"][-1]["content"][0]
         assert not tool_result["is_error"]
-        entries = json.loads(tool_result["content"])["accumulated"]["new_enrollments"]
-        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=f"{entries} ingresos")])
+        data = json.loads(tool_result["content"])
+        assert data["career_id"] == "02"
+        monthly = data["monthly"]
+        reply = f'{monthly["budget_mxn"]:.0f} MXN de presupuesto y {monthly["expenses_mxn"]:.0f} MXN de gasto'
+        return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=reply)])
 
     monkeypatch.setattr(chat, "AsyncAnthropic", lambda **_: SimpleNamespace(messages=SimpleNamespace(create=create)))
     monkeypatch.setattr(settings, "anthropic_api_key", "local-test")
@@ -212,10 +254,11 @@ def test_chat_calls_new_tool(mcp_url, admin_token, mongo, monkeypatch):
     response = httpx.post(
         mcp_url.removesuffix("/mcp") + "/chat",
         headers={"Authorization": f"Bearer {admin_token}"},
-        json={"messages": [{"role": "user", "content": "¿Cuántos ingresos hubo en 2025?"}]},
+        json={"messages": [{"role": "user", "content": "¿Cuál fue el presupuesto y el gasto de Ingeniería Electrónica en marzo de 2024?"}]},
         trust_env=False,
     )
-    assert response.status_code == 200 and response.json() == {"reply": "12 ingresos"}
+    assert response.status_code == 200
+    assert response.json() == {"reply": "231300 MXN de presupuesto y 335385 MXN de gasto"}
     assert len(calls) == 2
 
 

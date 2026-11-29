@@ -1,7 +1,7 @@
 """Indicadores mensuales y anuales para perfiles administrativos."""
 
 from decimal import Decimal
-from typing import Annotated, Literal, get_args
+from typing import Annotated, get_args
 
 import pymongo
 from mcp.server.fastmcp import Context, FastMCP
@@ -12,12 +12,11 @@ from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
 from app.auth import AuthError, verify_token
+from app.career_catalog import CareerId, CareerName, resolve_career_id
 from app.db import SessionLocal, get_mongo_db
 from app.models import Profile
 
 
-# data/seed/shared/carreras.json queda fuera de la imagen de este servicio.
-CareerId = Literal["01", "02", "03", "04", "05", "06", "07", "08", "09", "10"]
 Year = Annotated[int, Field(strict=True, ge=2014, le=2025)]
 Month = Annotated[int, Field(strict=True, ge=1, le=12)]
 FLOW_FIELDS = ("applications", "admitted", "new_enrollments", "dropouts", "graduates")
@@ -96,16 +95,23 @@ def _query_indicators(year: int, month: int | None, career_id: CareerId | None) 
 def register(mcp: FastMCP) -> None:
     @mcp.tool()
     async def query_admin_indicators(
-        ctx: Context, year: Year, month: Month | None = None, career_id: CareerId | None = None
+        ctx: Context,
+        year: Year,
+        month: Month | None = None,
+        career_id: CareerId | None = None,
+        career_name: CareerName | None = None,
     ) -> dict:
         """Consulta indicadores sintéticos por año, mes y carrera. Requiere el rol admin.
 
+        Usa career_name para el nombre que escribió el usuario y career_id para un código explícito de dos caracteres.
+        Omite ambos filtros solo para una consulta general. Ante career_not_found o career_mismatch, pide aclaración.
         Omite el mes para obtener los flujos acumulados y el cierre de diciembre.
         El estado partial indica que faltan los pares de mes y carrera en missing.
         En una consulta anual, year_end es nulo si diciembre está incompleto.
         """
         await run_in_threadpool(_require_admin, ctx)
-        return await run_in_threadpool(_query_indicators, year, month, career_id)
+        resolved_id = resolve_career_id(career_id, career_name)
+        return await run_in_threadpool(_query_indicators, year, month, resolved_id)
 
     # FastMCP genera el modelo a partir de la firma. Endurecer solo esta herramienta.
     tool = mcp._tool_manager.get_tool(query_admin_indicators.__name__)
