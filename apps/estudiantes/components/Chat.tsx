@@ -2,14 +2,18 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import PromptBar from "./PromptBar";
+import SplitText from "./SplitText";
 import ThoughtLine from "./ThoughtLine";
 import { API_URL } from "@/lib/config";
 
 const MAX_QUESTION_LENGTH = 4000;
 const examples = [
-  "¿Cuál fue el promedio de Ingeniería Electrónica para la cohorte de ingreso 2025?",
-  "¿Cuál es mi plan actual?",
+  "¿Cuál es el promedio de Ingeniería Electrónica, cohorte 2025?",
+  "¿Cuál es la asistencia promedio de la cohorte 2025?",
+  "¿Cuántos estudiantes ingresaron en 2025?",
 ];
+
+const greeting = "Hola, ¿En qué puedo ayudarte?";
 
 type Msg = { role: "user" | "assistant"; content: string };
 type Align = "left" | "right" | "center" | undefined;
@@ -186,7 +190,6 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
   const [messages, setMessages] = useState<Msg[]>([]);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
-  const [slow, setSlow] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const pending = useRef(false);
@@ -207,12 +210,6 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     field.style.height = `${Math.min(field.scrollHeight, 192)}px`;
   }, [input]);
 
-  useEffect(() => {
-    if (!loading) return;
-    const timer = window.setTimeout(() => setSlow(true), 10000);
-    return () => window.clearTimeout(timer);
-  }, [loading]);
-
   const nearLimit = input.length >= MAX_QUESTION_LENGTH - 200;
 
   async function send(e: React.FormEvent) {
@@ -226,7 +223,6 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     setMessages(next);
     setInput("");
     setError(null);
-    setSlow(false);
     setLoading(true);
     try {
       const res = await fetch(`${API_URL}/chat`, {
@@ -262,14 +258,13 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
       {messages.length === 0 ? (
         <div className="campus-thread-log">
           <div className="campus-thread-empty">
-            <h1 id="chat-title">Consulta estudiantil</h1>
-            <p>Conversación con DuoBot. Elige un ejemplo o escribe una pregunta sobre el desempeño estudiantil.</p>
+            <SplitText id="chat-title" text={greeting} />
             <div className="campus-suggestions">
               {examples.map((example) => (
                 <button
                   key={example}
                   type="button"
-                  className="campus-button campus-button-secondary"
+                  className="campus-button campus-suggestion"
                   onClick={() => {
                     setInput(example);
                     composer.current?.focus();
@@ -283,7 +278,7 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
         </div>
       ) : (
         <>
-          <h1 id="chat-title" className="sr-only">Consulta estudiantil</h1>
+          <h1 id="chat-title" className="sr-only">{greeting}</h1>
           <div
             ref={log}
             className="campus-thread-log"
@@ -315,7 +310,7 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
       <div className="campus-thread-feedback">
         <div role="status">
           {loading && (
-            <ThoughtLine slow={slow} />
+            <ThoughtLine />
           )}
         </div>
         {error && <p className="campus-notice campus-notice-error" role="alert">{error}</p>}
