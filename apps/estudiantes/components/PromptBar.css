@@ -1,0 +1,46 @@
+.prompt-bar { position: relative; isolation: isolate; }
+
+.prompt-bar-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.prompt-bar-sources { margin-inline-end: auto; }
+
+.prompt-bar-tool {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  color: var(--muted);
+}
+
+.prompt-bar-tool:hover:enabled,
+.prompt-bar-tool[aria-expanded="true"] {
+  background: var(--soft);
+  color: var(--ink);
+}
+
+.prompt-bar-mic { opacity: .65; cursor: not-allowed; }
+
+.prompt-bar-popover {
+  position: absolute;
+  z-index: 1;
+  inset: auto auto calc(100% + 8px) 0;
+  width: min(15rem, calc(100vw - 52px));
+  max-height: min(18rem, 32dvh);
+  overflow: auto;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  transform-origin: bottom left;
+  font-size: .875rem;
+}
+
+.prompt-bar-popover p { padding: 4px 8px; color: var(--muted); font-size: .75rem; }
+.prompt-bar-popover li { display: flex; align-items: center; gap: 10px; padding: 7px 8px; }
+.prompt-bar-popover li svg { flex: none; color: var(--muted); }

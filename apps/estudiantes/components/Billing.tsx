@@ -3,9 +3,9 @@
 import { useState } from "react";
 import { API_URL } from "@/lib/config";
 
-type Props = { token: string; plan: string; notice: { text: string; tone: "info" | "warning" | "success" } | null };
+type Props = { token: string; plan: string };
 
-export default function Billing({ token, plan, notice }: Props) {
+export default function Billing({ token, plan }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const premium = plan === "premium";
@@ -39,7 +39,6 @@ export default function Billing({ token, plan, notice }: Props) {
         {loading ? "Redirigiendo…" : premium ? "Administrar suscripción" : "Mejorar a Premium"}
       </button>
       <span className="sr-only" role="status">{loading ? "Abriendo la página de suscripción…" : ""}</span>
-      {notice && <p className={`campus-notice campus-notice-${notice.tone}`} role="status">{notice.text}</p>}
       {error && <p className="campus-notice campus-notice-error" role="alert">{error}</p>}
     </section>
   );

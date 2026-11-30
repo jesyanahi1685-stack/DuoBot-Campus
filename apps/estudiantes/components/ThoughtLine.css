@@ -1,0 +1,26 @@
+.thought-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 4px;
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.thought-line-glyph { flex: none; color: var(--accent); }
+
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .thought-line-glyph { animation: thought-line-breathe 1.6s ease-in-out infinite; }
+
+  .thought-line-label {
+    background: linear-gradient(105deg, var(--muted) 35%, var(--ink) 50%, var(--muted) 65%);
+    background-size: 240% 100%;
+    background-position: 100% 0;
+    background-clip: text;
+    color: transparent;
+    animation: thought-line-shimmer 1.8s linear infinite;
+  }
+}
+
+@keyframes thought-line-breathe { 50% { opacity: .55; } }
+@keyframes thought-line-shimmer { to { background-position: -100% 0; } }
