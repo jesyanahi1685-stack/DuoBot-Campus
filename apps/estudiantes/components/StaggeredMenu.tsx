@@ -6,11 +6,12 @@ import "./StaggeredMenu.css";
 
 type Props = {
   children: ReactNode;
+  account: ReactNode;
   open: boolean;
   onClose: () => void;
 };
 
-export default function StaggeredMenu({ children, open, onClose }: Props) {
+export default function StaggeredMenu({ children, account, open, onClose }: Props) {
   const root = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -45,7 +46,10 @@ export default function StaggeredMenu({ children, open, onClose }: Props) {
             <h2 id="campus-history-title">Conversaciones</h2>
             <p>El historial todavía no está disponible.</p>
           </section>
-          {children && <div className="campus-menu-section campus-menu-billing">{children}</div>}
+          <div className="campus-menu-section campus-menu-footer">
+            {account}
+            {children && <div className="campus-menu-billing">{children}</div>}
+          </div>
         </aside>
       </div>
     </>

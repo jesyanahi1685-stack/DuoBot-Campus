@@ -75,7 +75,7 @@ export default function PromptBar({ children, canSend, busy }: {
           {open && (
             <motion.div
               id={id}
-              className="prompt-bar-popover"
+              className="campus-popover prompt-bar-popover"
               initial={reduceMotion ? false : { opacity: 0, y: 5, scale: 0.98 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               transition={{ duration: reduceMotion ? 0 : 0.18 }}

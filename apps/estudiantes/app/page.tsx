@@ -7,6 +7,7 @@ import Billing from "@/components/Billing";
 import Chat from "@/components/Chat";
 import LoginBackdrop from "@/components/LoginBackdrop";
 import Logo from "@/components/Logo";
+import SidebarAccount from "@/components/SidebarAccount";
 import StaggeredMenu from "@/components/StaggeredMenu";
 import { API_URL, APP } from "@/lib/config";
 import { getSupabase } from "@/lib/supabase";
@@ -93,32 +94,24 @@ export default function Home() {
       {!session && <LoginBackdrop />}
       <header className="campus-header">
         <div className="campus-header-inner">
+          {session && (
+            <button
+              ref={menuButton}
+              type="button"
+              className="campus-button campus-menu-toggle"
+              aria-label="Menú del chat"
+              aria-expanded={menuOpen}
+              aria-controls="campus-chat-menu"
+              onClick={() => setMenuOpen((open) => !open)}
+            >
+              <span aria-hidden="true" className="campus-menu-icon" />
+            </button>
+          )}
           <div className="campus-brand">
-            {session && (
-              <button
-                ref={menuButton}
-                type="button"
-                className="campus-button campus-menu-toggle"
-                aria-label="Menú del chat"
-                aria-expanded={menuOpen}
-                aria-controls="campus-chat-menu"
-                onClick={() => setMenuOpen((open) => !open)}
-              >
-                <span aria-hidden="true" className="campus-menu-icon" />
-              </button>
-            )}
             <Logo size={32} className="campus-mark" aria-hidden="true" />
             <span className="campus-wordmark">DuoBot Campus</span>
             <span className="campus-area">Estudiantes</span>
           </div>
-          {session && (
-            <div className="campus-account">
-              <p>{me?.email ?? session.user.email}{me && <> · Rol: {me.role}</>}</p>
-              <button type="button" onClick={signOut} className="campus-button campus-button-text">
-                Cerrar sesión
-              </button>
-            </div>
-          )}
         </div>
       </header>
 
@@ -150,7 +143,9 @@ export default function Home() {
           </div>
         ) : (
           <div className="campus-workspace" data-menu-open={menuOpen}>
-            <StaggeredMenu open={menuOpen} onClose={closeMenu}>
+            <StaggeredMenu open={menuOpen} onClose={closeMenu} account={menuOpen && (
+              <SidebarAccount user={session.user} email={me?.email} role={me?.role} onSignOut={signOut} />
+            )}>
               {me && <Billing key={session.user.id} token={session.access_token} plan={me.plan} />}
             </StaggeredMenu>
             <div

@@ -32,14 +32,11 @@
   width: min(15rem, calc(100vw - 52px));
   max-height: min(18rem, 32dvh);
   overflow: auto;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  scrollbar-width: none;
   transform-origin: bottom left;
-  font-size: .875rem;
 }
+
+.prompt-bar-popover::-webkit-scrollbar { display: none; }
 
 .prompt-bar-popover p { padding: 4px 8px; color: var(--muted); font-size: .75rem; }
 .prompt-bar-popover li { display: flex; align-items: center; gap: 10px; padding: 7px 8px; }
