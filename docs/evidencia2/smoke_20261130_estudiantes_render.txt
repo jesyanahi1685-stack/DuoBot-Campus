@@ -1,0 +1,9 @@
+OK GET /health — mcp-estudiantes
+OK GET /me — rol=user, plan=free
+OK MCP list_tools — 4 herramientas anunciadas
+OK MCP get_user_profile — identidad, rol y plan coinciden con /me
+OK MCP get_subscription_status — la herramienta devolvió plan y estado de suscripción
+OK MCP query_dataset_summary — consulta al dataset sintético correcta
+OK POST /chat — el asistente devolvió texto
+OK POST /billing/portal — HTTP 404 sin cliente Stripe
+OK Resultado — comprobaciones requeridas correctas
