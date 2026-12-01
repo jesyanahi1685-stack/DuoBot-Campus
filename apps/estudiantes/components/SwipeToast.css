@@ -1,0 +1,71 @@
+.swipe-toast {
+  --toast-margin: 32px;
+  --toast-bottom: var(--toast-margin);
+  position: fixed;
+  right: calc(var(--toast-margin) + env(safe-area-inset-right, 0px));
+  bottom: calc(var(--toast-bottom) + env(safe-area-inset-bottom, 0px));
+  z-index: 1000;
+  width: min(356px, calc(100% - 2 * var(--toast-margin) - env(safe-area-inset-right, 0px)));
+}
+
+.swipe-toast__card {
+  position: relative;
+  overflow: hidden;
+  padding: 16px;
+  border-radius: 12px;
+  background: #27272a;
+  color: #f5f5f5;
+  box-shadow: 0 1px 2px #0000000d, 0 4px 12px #0000001a;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.swipe-toast__card:active {
+  cursor: grabbing;
+}
+
+.swipe-toast__card:focus-visible {
+  outline: 2px solid #f5a524;
+  outline-offset: 3px;
+}
+
+.swipe-toast__fuse {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #f5a524 38% 62%, transparent);
+  transform-origin: left center;
+  animation: swipe-toast-burn var(--toast-duration) linear forwards;
+  pointer-events: none;
+}
+
+@keyframes swipe-toast-burn {
+  to { transform: scaleX(0); }
+}
+
+@media (max-width: 1680px) {
+  .swipe-toast {
+    --toast-bottom: 132px;
+  }
+}
+
+@media (max-width: 600px) {
+  .swipe-toast {
+    --toast-margin: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .swipe-toast__card {
+    cursor: default;
+    touch-action: auto;
+  }
+
+  .swipe-toast__fuse {
+    animation: none;
+  }
+}

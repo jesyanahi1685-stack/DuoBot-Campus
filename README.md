@@ -114,7 +114,7 @@ _Última actualización: 28 de noviembre de 2026 (Avance 2)._
 - [x] Verificar el rol `admin` y la consulta de indicadores en Administrativo, y el rechazo para el rol `user`.
 - [x] Verificar las consultas de datos en el chat de ambos proyectos.
 - [x] Verificar el aislamiento de planes, el pago en Administrativo y la apertura del portal de Stripe en Estudiantes.
-- [ ] Adjuntar capturas de las entregas a los dos webhooks de Stripe.
+- [x] Adjuntar capturas de las entregas a los dos webhooks de Stripe con HTTP 200, `updated:active` e `ignored`.
 - [x] Adjuntar capturas y reportes de la prueba de humo contra los backends desplegados ([índice de evidencia](docs/evidencia2/README.md)).
 - [ ] Completar el mínimo de seis herramientas MCP por proyecto, los modelos de ML y las gráficas en el chat (avance 3)
 - [ ] Producción final y presentación
