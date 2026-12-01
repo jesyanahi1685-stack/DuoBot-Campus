@@ -111,9 +111,11 @@ _Última actualización: 28 de noviembre de 2026 (Avance 2)._
 - [x] Chat autenticado con Claude e invocación de herramientas MCP, verificado en la aplicación desplegada de Estudiantes
 - [x] Stripe en modo de prueba (Checkout, portal y webhook firmado). Verificado en Estudiantes: tarjeta rechazada sin cambio de plan, pago exitoso, webhook con respuesta 200 y plan Premium
 - [x] CI para ambos servicios y ambos frontends, con ejecución en verde verificada en el [PR #5](https://github.com/jesyanahi1685-stack/DuoBot-Campus/pull/5)
-- [ ] Verificar los mismos flujos en Administrativo: rol `admin`, consulta de indicadores y pago
-- [ ] Verificar las consultas de datos en el chat de ambos proyectos
-- [ ] Adjuntar capturas y reportes de la prueba de humo contra los backends desplegados ([índice de evidencia](docs/evidencia/README.md))
+- [x] Verificar el rol `admin` y la consulta de indicadores en Administrativo, y el rechazo para el rol `user`.
+- [x] Verificar las consultas de datos en el chat de ambos proyectos.
+- [x] Verificar el aislamiento de planes, el pago en Administrativo y la apertura del portal de Stripe en Estudiantes.
+- [ ] Adjuntar capturas de las entregas a los dos webhooks de Stripe.
+- [x] Adjuntar capturas y reportes de la prueba de humo contra los backends desplegados ([índice de evidencia](docs/evidencia2/README.md)).
 - [ ] Completar el mínimo de seis herramientas MCP por proyecto, los modelos de ML y las gráficas en el chat (avance 3)
 - [ ] Producción final y presentación
 
