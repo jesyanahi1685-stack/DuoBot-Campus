@@ -121,6 +121,30 @@ function parseBlocks(content: string): Block[] {
   return blocks;
 }
 
+// Utilidades de descarga de resultados; solo se ejecutan al pulsar un botón.
+function downloadTextFile(filename: string, content: string, mime: string) {
+  const file = new Blob([content], { type: mime });
+  const url = URL.createObjectURL(file);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// Protege las celdas que Excel podría interpretar como fórmulas.
+function csvValue(value: string): string {
+  const safe = /^\s*[=+\-@]/.test(value) ? "'" + value : value;
+  return `"${safe.replace(/"/g, '""')}"`;
+}
+
+function tableToCsv(head: string[], rows: string[][]): string {
+  const data = [head, ...rows.map((row) => head.map((_, index) => row[index] ?? ""))];
+  return "\uFEFF" + data.map((row) => row.map(csvValue).join(",")).join("\r\n");
+}
+
 function Inline({ text }: { text: string }) {
   const parts = text.split(/(\*\*[^*\n]+\*\*|`[^`\n]+`)/g);
   return (
@@ -134,7 +158,7 @@ function Inline({ text }: { text: string }) {
   );
 }
 
-function AssistantMessage({ content }: { content: string }) {
+function AssistantMessage({ content, messageIndex }: { content: string; messageIndex: number }) {
   return (
     <div className="campus-message-content">
       {parseBlocks(content).map((block, index) => {
@@ -153,7 +177,8 @@ function AssistantMessage({ content }: { content: string }) {
             return <ul key={index}>{block.items.map((item, n) => <li key={n}><Inline text={item} /></li>)}</ul>;
           case "table":
             return (
-              <div key={index} className="campus-table-wrap" tabIndex={0} role="region" aria-label="Tabla de datos">
+              <div key={index} className="admin-table-block">
+                <div className="campus-table-wrap" tabIndex={0} role="region" aria-label="Tabla de datos">
                 <table>
                   <thead>
                     <tr>
@@ -172,6 +197,20 @@ function AssistantMessage({ content }: { content: string }) {
                     ))}
                   </tbody>
                 </table>
+                </div>
+                <div className="admin-table-actions">
+                  <button
+                    type="button"
+                    className="campus-button campus-button-secondary admin-result-button"
+                    onClick={() => downloadTextFile(
+                      `duobot-tabla-${messageIndex + 1}-${index + 1}.csv`,
+                      tableToCsv(block.head, block.rows),
+                      "text/csv;charset=utf-8"
+                    )}
+                  >
+                    Descargar CSV
+                  </button>
+                </div>
               </div>
             );
           default:
@@ -188,6 +227,8 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const pending = useRef(false);
 
   useEffect(() => {
@@ -212,6 +253,27 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     field.style.height = "auto";
     field.style.height = `${Math.min(field.scrollHeight, 192)}px`;
   }, [input]);
+
+  async function copyResult(text: string, index: number) {
+    setActionError(null);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIndex(index);
+    } catch {
+      setActionError("No se pudo copiar la respuesta. Comprueba los permisos del navegador.");
+    }
+  }
+
+  function newConversation() {
+    if (loading || !window.confirm("¿Iniciar una nueva consulta? Los mensajes actuales se borrarán de esta vista.")) return;
+    setMessages([]);
+    setInput("");
+    setError(null);
+    setActionError(null);
+    setCopiedIndex(null);
+    followConversation.current = true;
+    composer.current?.focus();
+  }
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
@@ -258,7 +320,14 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     <section className="campus-thread" aria-labelledby="chat-title">
       <div className="admin-thread-heading">
         <div><span className="admin-eyebrow">Área de gestión</span><h1 id="chat-title">Consulta administrativa</h1></div>
-        <span className="admin-thread-tag">DuoBot · Asistente IA</span>
+        <div className="admin-thread-tools">
+          <span className="admin-thread-tag">DuoBot · Asistente IA</span>
+          {messages.length > 0 && (
+            <button type="button" className="campus-button campus-button-secondary admin-new-chat" disabled={loading} onClick={newConversation}>
+              Nueva consulta
+            </button>
+          )}
+        </div>
       </div>
       {messages.length === 0 ? (
         <div className="campus-thread-log" tabIndex={0} role="region" aria-label="Preguntas sugeridas">
@@ -306,9 +375,24 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
               >
                 <p className="campus-message-label">{message.role === "user" ? "Tú" : "DuoBot"}</p>
                 {message.role === "assistant" ? (
-                  <AssistantMessage content={message.content} />
+                  <AssistantMessage content={message.content} messageIndex={index} />
                 ) : (
                   <div className="campus-message-content"><p>{message.content}</p></div>
+                )}
+                {message.role === "assistant" && (
+                  <div className="admin-response-actions" role="group" aria-label="Herramientas de la respuesta">
+                    <button type="button" className="campus-button campus-button-secondary admin-result-button" onClick={() => copyResult(message.content, index)}>
+                      {copiedIndex === index ? "Copiado" : "Copiar respuesta"}
+                    </button>
+                    <button
+                      type="button"
+                      className="campus-button campus-button-secondary admin-result-button"
+                      onClick={() => downloadTextFile(`duobot-respuesta-${index + 1}.txt`, message.content, "text/plain;charset=utf-8")}
+                    >
+                      Descargar TXT
+                    </button>
+                    {copiedIndex === index && <span className="sr-only" role="status">Respuesta copiada al portapapeles</span>}
+                  </div>
                 )}
               </article>
             ))}
@@ -323,6 +407,7 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
           </div></div>
         )}</div>
         {error && <p className="campus-notice campus-notice-error" role="alert">{error}</p>}
+        {actionError && <p className="campus-notice campus-notice-error" role="alert">{actionError}</p>}
       </div>
       <form onSubmit={send} className="campus-composer">
         <div className="campus-composer-box">
