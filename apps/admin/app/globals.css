@@ -414,3 +414,15 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .admin-spinner { animation: none; }
 }
+
+/* Herramientas de resultados: Administrativo, sin modificar el tema global. */
+.admin-thread-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+.admin-new-chat { min-height: 36px; padding: 6px 12px; font-size: .8125rem; }
+.admin-response-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.admin-result-button { min-height: 36px; padding: 6px 12px; font-size: .8125rem; }
+.admin-table-block { min-width: 0; max-width: 100%; }
+.admin-table-actions { display: flex; justify-content: flex-end; margin-top: 8px; }
+@media (max-width: 600px) {
+  .admin-thread-tools { width: 100%; justify-content: space-between; }
+  .admin-response-actions .admin-result-button { flex: 1 1 auto; }
+}
