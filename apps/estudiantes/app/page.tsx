@@ -9,6 +9,7 @@ import LoginBackdrop from "@/components/LoginBackdrop";
 import Logo from "@/components/Logo";
 import SidebarAccount from "@/components/SidebarAccount";
 import StaggeredMenu from "@/components/StaggeredMenu";
+import SwipeToast from "@/components/SwipeToast";
 import { API_URL, APP } from "@/lib/config";
 import { getSupabase } from "@/lib/supabase";
 
@@ -22,7 +23,8 @@ export default function Home() {
   const [sessionExpired, setSessionExpired] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
-  const [notice, setNotice] = useState<{ text: string; tone: "info" | "warning" | "success" } | null>(null);
+  const [notice, setNotice] = useState<{ text: string; tone: "info" | "warning" } | null>(null);
+  const [showPremiumToast, setShowPremiumToast] = useState(false);
 
   useEffect(() => {
     if (!supabase) return setReady(true);
@@ -32,7 +34,10 @@ export default function Home() {
     });
     const { data } = supabase.auth.onAuthStateChange((event, s) => {
       if (event === "SIGNED_IN") setSessionExpired(false);
-      if (event === "SIGNED_OUT") setMenuOpen(false);
+      if (event === "SIGNED_OUT") {
+        setMenuOpen(false);
+        setShowPremiumToast(false);
+      }
       setSession(s);
     });
     return () => data.subscription.unsubscribe();
@@ -52,13 +57,15 @@ export default function Home() {
     let cancelled = false;
     const token = session.access_token;
     const checkout = new URLSearchParams(window.location.search).get("checkout");
-    if (checkout) window.history.replaceState({}, "", window.location.pathname);
 
     (async () => {
       let current = await fetchMe(token);
       if (cancelled) return;
       setMe(current);
-      if (checkout === "cancel") return setNotice({ text: "El pago se canceló. No se hizo ningún cargo.", tone: "info" });
+      if (checkout === "cancel") {
+        window.history.replaceState({}, "", window.location.pathname);
+        return setNotice({ text: "El pago se canceló. No se hizo ningún cargo.", tone: "info" });
+      }
       if (checkout !== "success") return;
       // El plan cambia cuando Stripe avisa por webhook: puede tardar unos segundos.
       setNotice({ text: "Pago recibido. Actualizando tu plan…", tone: "info" });
@@ -66,13 +73,16 @@ export default function Home() {
         await new Promise((resolve) => setTimeout(resolve, 2000));
         if (cancelled) return;
         current = await fetchMe(token);
+        if (cancelled) return;
         setMe(current);
       }
-      setNotice(
-        current?.plan === "premium"
-          ? { text: "Tu plan Premium está activo.", tone: "success" }
-          : { text: "El pago sigue pendiente de confirmación. Recarga la página en unos minutos.", tone: "warning" }
-      );
+      window.history.replaceState({}, "", window.location.pathname);
+      if (current?.plan === "premium") {
+        setNotice(null);
+        setShowPremiumToast(true);
+      } else {
+        setNotice({ text: "El pago sigue pendiente de confirmación. Recarga la página en unos minutos.", tone: "warning" });
+      }
     })();
     return () => {
       cancelled = true;
@@ -161,6 +171,7 @@ export default function Home() {
               )}
               <Chat key={session.user.id} token={session.access_token} onUnauthorized={handleExpiredSession} />
             </div>
+            {showPremiumToast && <SwipeToast title="Tu plan Premium está activo." duration={30_000} />}
           </div>
         )}
       </main>
