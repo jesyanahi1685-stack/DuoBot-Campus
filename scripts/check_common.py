@@ -13,6 +13,7 @@ COMMON_FILES = (
     "app/auth.py",
     "app/chat.py",
     "app/charts.py",
+    "app/conversations.py",
     "app/guards.py",
     "app/quota.py",
     "app/billing.py",

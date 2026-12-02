@@ -7,11 +7,13 @@ se las ofrece a Claude y ejecuta las que Claude pida (call_tool).
 import json
 import logging
 import os
+from typing import Literal, Self
+from uuid import UUID
 
 from anthropic import AsyncAnthropic
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
-from pydantic import BaseModel, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.charts import ChartSpec
 from app.config import settings
@@ -34,6 +36,23 @@ class ChatResult(BaseModel):
 
 class ChatResponse(ChatResult):
     quota: ChatQuota
+    conversation_id: UUID
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(min_length=1, max_length=4000)
+
+
+class ChatRequest(BaseModel):
+    messages: list[ChatMessage] = Field(min_length=1, max_length=20)
+    conversation_id: UUID | None = None
+
+    @model_validator(mode="after")
+    def require_user_message(self) -> Self:
+        if self.messages[-1].role != "user":
+            raise ValueError("El último mensaje debe ser del usuario.")
+        return self
 
 
 def _tool_result_content(result, tool_name: str, charts: list[ChartSpec]) -> str:
