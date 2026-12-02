@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import Image from "next/image";
 import type { Session } from "@supabase/supabase-js";
 import AuthForm from "@/components/AuthForm";
 import Billing from "@/components/Billing";
@@ -12,6 +13,7 @@ import StaggeredMenu from "@/components/StaggeredMenu";
 import SwipeToast from "@/components/SwipeToast";
 import { API_URL, APP } from "@/lib/config";
 import { getSupabase } from "@/lib/supabase";
+import loginIllustration from "./login-illustration.png";
 
 type Me = { email: string; role: string; plan: string };
 
@@ -129,8 +131,15 @@ export default function Home() {
         {!ready || !supabase || !session ? (
           <div className="campus-login">
             <section className="campus-intro" aria-labelledby="campus-intro-title">
-              <h1 id="campus-intro-title">Entiende el desempeño estudiantil.</h1>
+              <h1 id="campus-intro-title">Entiende el <span>desempeño</span> estudiantil.</h1>
               <p>Consulta el desempeño estudiantil y pide que te expliquemos los resultados.</p>
+              <Image
+                src={loginIllustration}
+                alt=""
+                className="campus-intro-illustration"
+                sizes="(max-width: 460px) calc(100vw - 80px), (max-width: 767px) 384px, (max-width: 992px) 43vw, 406px"
+                priority
+              />
             </section>
             <div className="campus-login-form">
               {!ready ? (
