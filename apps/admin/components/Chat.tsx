@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useRef, useState } from "react";
 import { API_URL } from "@/lib/config";
+import { requestChat } from "@/lib/chat-request";
 
 const examples = [
   { label: "Matrícula · 2025", question: "¿Cuántos estudiantes estaban matriculados al cierre de 2025?", restricted: true },
@@ -223,13 +224,16 @@ function AssistantMessage({ content, messageIndex }: { content: string; messageI
 
 export default function Chat({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
   const [messages, setMessages] = useState<Msg[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const pending = useRef(false);
+  const pending = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pending.current?.abort(), []);
 
   useEffect(() => {
     if (!loading) return;
@@ -265,7 +269,10 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
   }
 
   function newConversation() {
-    if (loading || !window.confirm("¿Iniciar una nueva consulta? Los mensajes actuales se borrarán de esta vista.")) return;
+    pending.current?.abort();
+    pending.current = null;
+    setLoading(false);
+    setConversationId(null);
     setMessages([]);
     setInput("");
     setError(null);
@@ -279,7 +286,8 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     e.preventDefault();
     const text = input.trim();
     if (!text || pending.current) return;
-    pending.current = true;
+    const controller = new AbortController();
+    pending.current = controller;
     const next: Msg[] = [...messages, { role: "user", content: text }];
     followConversation.current = true;
     setMessages(next);
@@ -288,13 +296,11 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     setSlow(false);
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ messages: next }),
-      });
+      const { response: res, data } = await requestChat(
+        `${API_URL}/chat`, token, text, conversationId, controller.signal, () => setConversationId(null),
+      );
+      if (controller.signal.aborted) return;
       if (res.status === 401) return onUnauthorized();
-      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 403) throw new Error("Tu cuenta no tiene permiso para esta consulta.");
         if (res.status === 429) throw new Error("Se alcanzó un límite de solicitudes. Espera antes de volver a enviar.");
@@ -304,15 +310,19 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
       if (typeof data.reply !== "string" || !data.reply.trim()) {
         throw new Error("DuoBot no devolvió una respuesta válida. Puedes editar tu pregunta e intentarlo de nuevo.");
       }
+      setConversationId(typeof data.conversation_id === "string" ? data.conversation_id : null);
       setMessages([...next, { role: "assistant", content: data.reply }]);
     } catch (err) {
+      if (controller.signal.aborted) return;
       // Un intento fallido no forma parte del historial enviado al modelo.
       setMessages(messages);
       setInput(text);
       setError(err instanceof Error && !(err instanceof TypeError) ? err.message : "No pudimos conectar. Comprueba tu conexión e inténtalo de nuevo.");
     } finally {
-      pending.current = false;
-      setLoading(false);
+      if (pending.current === controller) {
+        pending.current = null;
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }
   }
 
@@ -323,8 +333,8 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
         <div className="admin-thread-tools">
           <span className="admin-thread-tag">DuoBot · Asistente IA</span>
           {messages.length > 0 && (
-            <button type="button" className="campus-button campus-button-secondary admin-new-chat" disabled={loading} onClick={newConversation}>
-              Nueva consulta
+            <button type="button" className="campus-button campus-button-secondary admin-new-chat" onClick={newConversation}>
+              Nueva conversación
             </button>
           )}
         </div>
