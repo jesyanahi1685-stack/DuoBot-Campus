@@ -19,7 +19,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from app.auth import current_profile, require_role
+from app.auth import AuthError, authentication_required, current_profile, require_role
 from app.billing import router as billing_router
 from app.chat import ChatRequest, ChatResponse, run_chat
 from app.config import settings
@@ -27,6 +27,7 @@ from app.conversations import NOT_FOUND, ConversationNotFound, conversation_not_
 from app.conversations import router as conversations_router
 from app.db import get_db
 from app.guards import current_http_profile
+from app.log_redaction import install_secret_filter
 from app.models import Profile
 from app.quota import QuotaExceeded, consume_chat_quota, quota_clock
 from app.tools import account, admin_indicators
@@ -56,6 +57,7 @@ admin_indicators.register(mcp)
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    install_secret_filter()
     async with mcp.session_manager.run():
         yield
 
@@ -73,6 +75,7 @@ app.add_middleware(
 app.include_router(billing_router)
 app.include_router(conversations_router)
 app.add_exception_handler(ConversationNotFound, conversation_not_found)
+app.add_exception_handler(AuthError, authentication_required)
 
 
 @app.get("/health")
@@ -114,9 +117,9 @@ async def chat(
 
     try:
         result = await run_chat(messages, authorization or "")
-    except Exception:  # no filtrar detalles internos al cliente
-        log.exception("Fallo el flujo del chat")
-        raise HTTPException(status_code=502, detail="No se pudo obtener respuesta del asistente")
+    except Exception as exc:
+        log.error("Fallo el flujo del chat: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="No se pudo obtener respuesta del asistente") from None
     conversation_id = await run_in_threadpool(
         save_turn, db, user_id, req.conversation_id, req.messages[0].content, user_message.content, result
     )

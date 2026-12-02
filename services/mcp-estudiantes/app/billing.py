@@ -60,9 +60,9 @@ def checkout(profile: Profile = Depends(current_profile), db: Session = Depends(
             success_url=f"{settings.frontend_url}/?checkout=success",
             cancel_url=f"{settings.frontend_url}/?checkout=cancel",
         )
-    except stripe.StripeError:
-        log.exception("Stripe rechazo la creacion del pago")
-        raise HTTPException(status_code=502, detail="No se pudo iniciar el pago")
+    except stripe.StripeError as exc:
+        log.error("Stripe rechazo la creacion del pago: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="No se pudo iniciar el pago") from None
     return {"url": url}
 
 
@@ -75,9 +75,9 @@ def portal(profile: Profile = Depends(current_profile), db: Session = Depends(ge
         raise HTTPException(status_code=404, detail="Aun no tienes una suscripcion")
     try:
         url = stripe_client.create_portal_session(row.stripe_customer_id, settings.frontend_url)
-    except stripe.StripeError:
-        log.exception("Stripe rechazo la creacion del portal")
-        raise HTTPException(status_code=502, detail="No se pudo abrir el portal de suscripcion")
+    except stripe.StripeError as exc:
+        log.error("Stripe rechazo la creacion del portal: %s", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="No se pudo abrir el portal de suscripcion") from None
     return {"url": url}
 
 
@@ -140,6 +140,6 @@ async def webhook(request: Request, db: Session = Depends(get_db)):
     try:
         stripe_client.verify_webhook(payload, request.headers.get("stripe-signature"))
     except (stripe.SignatureVerificationError, ValueError):
-        raise HTTPException(status_code=400, detail="Firma invalida")
+        raise HTTPException(status_code=400, detail="Firma invalida") from None
     result = handle_event(db, json.loads(payload))
     return {"received": True, "result": result}

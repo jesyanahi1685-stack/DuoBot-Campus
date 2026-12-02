@@ -79,7 +79,11 @@ def make_token(monkeypatch):
     monkeypatch.setattr(settings, "supabase_jwt_secret", secret)
 
     def encode(sub="test-student", expires_in=300):
-        claims = {"aud": "authenticated", "exp": int(time.time()) + expires_in}
+        claims = {
+            "aud": "authenticated",
+            "iss": f"{settings.supabase_url.rstrip('/')}/auth/v1",
+            "exp": int(time.time()) + expires_in,
+        }
         if sub is not None:
             claims["sub"] = sub
         return jwt.encode(claims, secret, algorithm="HS256")
