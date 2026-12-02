@@ -180,6 +180,33 @@ Pendiente de definir al desplegar: variables en cada plataforma, `FRONTEND_URL` 
 
 ## 8. Herramientas MCP (plantilla a llenar)
 
+### Contrato de chat
+
+En ambos servicios, un `POST /chat` autenticado responde con `reply` (texto),
+`charts` (lista de gráficas), `tools_used` (nombres únicos en orden de uso)
+y `quota` (objeto con `limit`, `used` y `remaining`).
+
+Una herramienta puede devolver `chart` junto con `summary` y `data`. El campo
+`chart` contiene `type` (`bar`, `line`, `scatter` o `pie`), `title`, un eje
+`x` con `label` y `values`, y una lista `series` con `name` y `values` por
+serie. Cada serie tiene hasta 200 valores numéricos y la misma longitud
+que el eje X. En una gráfica `scatter`, los valores de X también son
+numéricos. El servicio entrega las gráficas válidas al cliente y envía
+a Claude los demás campos y el texto «gráfica mostrada al usuario».
+Una gráfica inválida se registra y se descarta.
+
+La cuota se aplica antes de consultar a Claude y se reinicia a medianoche
+en `America/Monterrey`. Los límites `FREE_DAILY_MESSAGES` (15) y
+`PREMIUM_DAILY_MESSAGES` (200) se seleccionan según el plan en `profiles`.
+Al agotarse, el servicio devuelve HTTP 429 con `code` igual a
+`quota_exceeded`, `message`, `limit` y `remaining` igual a 0.
+La migración Alembic `0003` crea el contador.
+
+Los guards de herramientas MCP emiten `authentication_required` para
+credenciales faltantes o inválidas, `permission_denied` para un perfil o
+rol insuficiente y `premium_required` cuando la herramienta requiere un
+plan premium. Los permisos de rol y plan se leen de `profiles`.
+
 Mínimo 3 en el avance 2 y 6 en el avance 3, por proyecto. Documentar cada una:
 
 | Herramienta | Entradas | Salida | Permiso (rol/plan) | Errores | Base que consulta |

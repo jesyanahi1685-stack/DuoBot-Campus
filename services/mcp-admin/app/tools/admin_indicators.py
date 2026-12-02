@@ -8,13 +8,11 @@ from mcp.server.fastmcp import Context, FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
 from pydantic import Field
 from pymongo.errors import ConfigurationError, ConnectionFailure, PyMongoError
-from sqlalchemy.exc import SQLAlchemyError
 from starlette.concurrency import run_in_threadpool
 
-from app.auth import AuthError, verify_token
 from app.career_catalog import CareerId, CareerName, resolve_career_id
-from app.db import SessionLocal, get_mongo_db
-from app.models import Profile
+from app.db import get_mongo_db
+from app.guards import authenticate, require_role
 
 
 Year = Annotated[int, Field(strict=True, ge=2014, le=2025)]
@@ -22,23 +20,6 @@ Month = Annotated[int, Field(strict=True, ge=1, le=12)]
 FLOW_FIELDS = ("applications", "admitted", "new_enrollments", "dropouts", "graduates")
 MONEY_FIELDS = ("budget_mxn", "expenses_mxn")
 SNAPSHOT_FIELDS = ("total_enrollment", "scholarships", "capacity", "teachers")
-
-
-def _require_admin(ctx: Context) -> None:
-    request = ctx.request_context.request
-    authorization = request.headers.get("authorization") if request is not None else None
-    try:
-        user = verify_token(authorization)
-    except AuthError as exc:
-        raise ToolError(f"authentication_required: {exc}") from None
-
-    try:
-        with SessionLocal() as db:
-            profile = db.get(Profile, user.user_id)
-            if profile is None or profile.role != "admin":
-                raise ToolError("permission_denied: Se requiere el rol admin.")
-    except SQLAlchemyError:
-        raise ToolError("profile_unavailable: No se pudieron comprobar los permisos.") from None
 
 
 def _sum_indicators(rows: list[dict], fields: tuple[str, ...]) -> dict:
@@ -109,7 +90,8 @@ def register(mcp: FastMCP) -> None:
         El estado partial indica que faltan los pares de mes y carrera en missing.
         En una consulta anual, year_end es nulo si diciembre está incompleto.
         """
-        await run_in_threadpool(_require_admin, ctx)
+        profile = await run_in_threadpool(authenticate, ctx)
+        require_role(profile, "admin")
         resolved_id = resolve_career_id(career_id, career_name)
         return await run_in_threadpool(_query_indicators, year, month, resolved_id)
 

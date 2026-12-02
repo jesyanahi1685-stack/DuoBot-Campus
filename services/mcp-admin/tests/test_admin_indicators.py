@@ -258,7 +258,12 @@ def test_chat_queries_career_by_name(mcp_url, admin_token, mongo, monkeypatch):
         trust_env=False,
     )
     assert response.status_code == 200
-    assert response.json() == {"reply": "231300 MXN de presupuesto y 335385 MXN de gasto"}
+    assert response.json() == {
+        "reply": "231300 MXN de presupuesto y 335385 MXN de gasto",
+        "charts": [],
+        "tools_used": [TOOL],
+        "quota": {"limit": 15, "used": 1, "remaining": 14},
+    }
     assert len(calls) == 2
 
 

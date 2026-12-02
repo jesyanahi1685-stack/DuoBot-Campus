@@ -217,7 +217,12 @@ def test_chat_queries_career_by_name(mcp_url, make_token, mongo, monkeypatch):
         trust_env=False,
     )
     assert response.status_code == 200
-    assert response.json() == {"reply": "La cohorte es demasiado pequeña para mostrar sus estadísticas."}
+    assert response.json() == {
+        "reply": "La cohorte es demasiado pequeña para mostrar sus estadísticas.",
+        "charts": [],
+        "tools_used": [TOOL],
+        "quota": {"limit": 15, "used": 1, "remaining": 14},
+    }
     assert len(calls) == 2
     assert mongo.collection.aggregate.call_args.args[0][0] == {"$match": {"career_id": "02", "enrollment_year": 2025}}
 
