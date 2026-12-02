@@ -193,6 +193,10 @@ body {
 @media (min-width: 768px) {
   /* Compensa el recorte inferior al centrar la tarjeta en la pantalla. */
   .campus-login { margin-block-end: min(8vw, 85px); }
+  .campus-login:has(.campus-auth[data-mode="signup"]) .campus-intro-illustration {
+    margin-block-start: auto;
+    margin-inline: calc(-1 * clamp(22px, 3.8vw, 44px));
+  }
 }
 @media (max-width: 767px) {
   .campus-login { grid-template-columns: minmax(0, 1fr); width: min(100%, 27rem); }

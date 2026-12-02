@@ -230,7 +230,7 @@ export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
   }
 
   return (
-    <form onSubmit={submit} noValidate className="campus-auth" aria-labelledby="auth-title">
+    <form onSubmit={submit} noValidate className="campus-auth" data-mode={mode} aria-labelledby="auth-title">
       <div>
         <h2 id="auth-title" tabIndex={-1}>{signingIn ? "Inicia sesión" : "Crea tu cuenta"}</h2>
         {signingIn && <p className="mt-2 text-sm">Usa tu correo y contraseña para continuar.</p>}
