@@ -4,13 +4,18 @@ El endpoint /chat actua como CLIENTE MCP: se conecta al /mcp de este mismo
 servicio reenviando el JWT del usuario, descubre las herramientas (list_tools),
 se las ofrece a Claude y ejecuta las que Claude pida (call_tool).
 """
+import json
+import logging
 import os
 
 from anthropic import AsyncAnthropic
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
+from pydantic import BaseModel, ValidationError
 
+from app.charts import ChartSpec
 from app.config import settings
+from app.quota import ChatQuota
 
 SYSTEM_PROMPT = (
     "Eres DuoBot Estudiantes, un asistente del campus. Responde siempre en espanol, de forma breve y clara. "
@@ -18,6 +23,45 @@ SYSTEM_PROMPT = (
     "Si una herramienta falla o el usuario no tiene permiso, explicalo con sencillez."
 )
 MAX_TURNS = 5
+log = logging.getLogger(__name__)
+
+
+class ChatResult(BaseModel):
+    reply: str
+    charts: list[ChartSpec]
+    tools_used: list[str]
+
+
+class ChatResponse(ChatResult):
+    quota: ChatQuota
+
+
+def _tool_result_content(result, tool_name: str, charts: list[ChartSpec]) -> str:
+    text = "".join(block.text for block in result.content if block.type == "text")
+    payload = result.structuredContent
+    if not isinstance(payload, dict) or "chart" not in payload:
+        # El servidor puede publicar el objeto solo como un bloque de texto JSON.
+        try:
+            payload = json.loads(text)
+        except json.JSONDecodeError:
+            if not text and isinstance(payload, dict):
+                return json.dumps(payload, ensure_ascii=False)
+            return text
+    if not isinstance(payload, dict) or "chart" not in payload:
+        return text
+
+    remaining = dict(payload)
+    raw_chart = remaining.pop("chart")
+    text = json.dumps(remaining, ensure_ascii=False)
+    if result.isError:
+        return text
+    try:
+        charts.append(ChartSpec.model_validate(raw_chart))
+    except ValidationError as exc:
+        log.warning("gráfica inválida descartada de %s (%d errores)", tool_name, exc.error_count())
+        return text
+    return text + "\ngráfica mostrada al usuario"
+
 
 
 def default_mcp_url() -> str:
@@ -34,7 +78,9 @@ def _assistant_blocks(content) -> list[dict]:
     return blocks
 
 
-async def run_chat(messages: list[dict], authorization: str, llm=None, url: str | None = None) -> str:
+async def run_chat(messages: list[dict], authorization: str, llm=None, url: str | None = None) -> ChatResult:
+    charts: list[ChartSpec] = []
+    tools_used: dict[str, None] = {}
     llm = llm or AsyncAnthropic(api_key=settings.anthropic_api_key)
     async with streamablehttp_client(url or default_mcp_url(), headers={"Authorization": authorization}) as (
         read,
@@ -57,16 +103,25 @@ async def run_chat(messages: list[dict], authorization: str, llm=None, url: str 
                     messages=convo,
                 )
                 if resp.stop_reason != "tool_use":
-                    return "".join(b.text for b in resp.content if b.type == "text")
+                    return ChatResult(
+                        reply="".join(b.text for b in resp.content if b.type == "text"),
+                        charts=charts,
+                        tools_used=list(tools_used),
+                    )
                 convo.append({"role": "assistant", "content": _assistant_blocks(resp.content)})
                 results = []
                 for b in resp.content:
                     if b.type != "tool_use":
                         continue
                     r = await session.call_tool(b.name, b.input)
-                    text = "".join(c.text for c in r.content if getattr(c, "type", "") == "text")
+                    tools_used.setdefault(b.name, None)
+                    text = _tool_result_content(r, b.name, charts)
                     results.append(
                         {"type": "tool_result", "tool_use_id": b.id, "content": text, "is_error": bool(r.isError)}
                     )
                 convo.append({"role": "user", "content": results})
-    return "No pude completar la consulta. Intenta reformular tu pregunta."
+    return ChatResult(
+        reply="No pude completar la consulta. Intenta reformular tu pregunta.",
+        charts=charts,
+        tools_used=list(tools_used),
+    )

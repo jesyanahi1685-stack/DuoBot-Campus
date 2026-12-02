@@ -9,27 +9,14 @@ from pydantic import Field
 from pymongo.errors import ConfigurationError, ConnectionFailure, PyMongoError
 from starlette.concurrency import run_in_threadpool
 
-from app.auth import AuthError, verify_token
 from app.career_catalog import CareerId, CareerName, resolve_career_id
 from app.db import get_mongo_db
+from app.guards import authenticated_user
 
 
 EnrollmentYear = Annotated[int, Field(strict=True, ge=2014, le=2025)]
 DATASET_CUTOFF = "2025-12-31"
 MIN_STUDENTS = 10
-
-
-def _require_user(ctx: Context) -> None:
-    request = ctx.request_context.request
-    authorization = request.headers.get("authorization") if request is not None else None
-    try:
-        user = verify_token(authorization)
-    except AuthError as exc:
-        raise ToolError(f"authentication_required: {exc}") from None
-    except KeyError:
-        raise ToolError("authentication_required: Token sin usuario.") from None
-    if not user.user_id:
-        raise ToolError("authentication_required: Token sin usuario.")
 
 
 def _query_summary(career_id: CareerId | None, enrollment_year: int | None) -> dict:
@@ -89,7 +76,7 @@ def register(mcp: FastMCP) -> None:
         El promedio académico y el porcentaje de asistencia se expresan en escala de 0 a 100.
         Un grupo de menos de diez estudiantes devuelve suppressed sin estadísticas.
         """
-        _require_user(ctx)
+        authenticated_user(ctx)
         resolved_id = resolve_career_id(career_id, career_name)
         return await run_in_threadpool(_query_summary, resolved_id, enrollment_year)
 

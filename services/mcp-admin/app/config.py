@@ -1,3 +1,4 @@
+from pydantic import PositiveInt
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +17,8 @@ class Settings(BaseSettings):
 
     supabase_url: str = ""
     supabase_jwt_secret: str = ""
+    free_daily_messages: PositiveInt = 15
+    premium_daily_messages: PositiveInt = 200
     anthropic_api_key: str = ""
     anthropic_model: str = "claude-sonnet-5-5"
     # Vacio = se calcula como http://127.0.0.1:$PORT/mcp (el chat se conecta a su propio MCP)

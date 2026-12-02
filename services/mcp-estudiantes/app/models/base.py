@@ -3,9 +3,9 @@
 El id del usuario es el 'sub' del JWT de Supabase (UUID como texto).
 Supabase solo autentica; roles y plan viven aqui.
 """
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
 
@@ -40,3 +40,11 @@ class Subscription(Base):
     )
 
     profile: Mapped[Profile] = relationship(back_populates="subscriptions")
+
+
+class UsageCounter(Base):
+    __tablename__ = "usage_counters"
+
+    user_id: Mapped[str] = mapped_column(ForeignKey("profiles.user_id", ondelete="CASCADE"), primary_key=True)
+    day: Mapped[date] = mapped_column(Date, primary_key=True)
+    messages: Mapped[int] = mapped_column(Integer)

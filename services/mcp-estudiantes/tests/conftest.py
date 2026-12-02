@@ -19,8 +19,8 @@ Base.metadata.create_all(engine)
 
 @pytest.fixture
 def make_token():
-    def _make(sub="user-1", email="ana@campus.test", expires_in=3600):
-        claims = {"sub": sub, "email": email, "aud": "authenticated", "exp": int(time.time()) + expires_in}
+    def _make(sub="user-1", email="ana@campus.test", expires_in=3600, **extra_claims):
+        claims = {"sub": sub, "email": email, "aud": "authenticated", "exp": int(time.time()) + expires_in, **extra_claims}
         return jwt.encode(claims, os.environ["SUPABASE_JWT_SECRET"], algorithm="HS256")
 
     return _make

@@ -1,5 +1,6 @@
 """Pruebas con el servidor REAL (uvicorn en un hilo): herramientas MCP y flujo del chat."""
 import asyncio
+import socket
 import threading
 import time
 from types import SimpleNamespace
@@ -12,35 +13,37 @@ from mcp.client.streamable_http import streamablehttp_client
 from app.chat import run_chat
 from app.main import app
 
-PORT = 8765
-URL = f"http://127.0.0.1:{PORT}/mcp"
-
-
-@pytest.fixture(scope="module", autouse=True)
+@pytest.fixture(scope="module")
 def live_server():
-    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=PORT, log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    for _ in range(100):
-        if server.started:
-            break
-        time.sleep(0.1)
-    yield
-    server.should_exit = True
-    thread.join(timeout=5)
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        port = listener.getsockname()[1]
+        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
+        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        thread.start()
+        try:
+            for _ in range(100):
+                if server.started:
+                    break
+                time.sleep(0.02)
+            assert server.started, "El servidor MCP de pruebas no inició"
+            yield f"http://127.0.0.1:{port}/mcp"
+        finally:
+            server.should_exit = True
+            thread.join(timeout=5)
 
 
-async def _call(tool, token=None):
+async def _call(url, tool, token=None):
     headers = {"Authorization": f"Bearer {token}"} if token else {}
-    async with streamablehttp_client(URL, headers=headers) as (r, w, _):
+    async with streamablehttp_client(url, headers=headers) as (r, w, _):
         async with ClientSession(r, w) as s:
             await s.initialize()
             return await s.call_tool(tool, {})
 
 
-def test_descubre_herramientas():
+def test_descubre_herramientas(live_server):
     async def go():
-        async with streamablehttp_client(URL) as (r, w, _):
+        async with streamablehttp_client(live_server) as (r, w, _):
             async with ClientSession(r, w) as s:
                 await s.initialize()
                 return {t.name for t in (await s.list_tools()).tools}
@@ -48,19 +51,19 @@ def test_descubre_herramientas():
     assert {"ping", "get_user_profile", "get_subscription_status"} <= asyncio.run(go())
 
 
-def test_herramienta_con_token_valido(make_token):
-    res = asyncio.run(_call("get_user_profile", make_token(sub="mcp-1", email="mcp1@campus.test")))
+def test_herramienta_con_token_valido(make_token, live_server):
+    res = asyncio.run(_call(live_server, "get_user_profile", make_token(sub="mcp-1", email="mcp1@campus.test")))
     assert not res.isError
     assert "mcp1@campus.test" in res.content[0].text
 
 
-def test_herramienta_sin_token_falla():
-    res = asyncio.run(_call("get_user_profile"))
+def test_herramienta_sin_token_falla(live_server):
+    res = asyncio.run(_call(live_server, "get_user_profile"))
     assert res.isError
 
 
-def test_estado_de_suscripcion_por_defecto(make_token):
-    res = asyncio.run(_call("get_subscription_status", make_token(sub="mcp-2", email="mcp2@campus.test")))
+def test_estado_de_suscripcion_por_defecto(make_token, live_server):
+    res = asyncio.run(_call(live_server, "get_subscription_status", make_token(sub="mcp-2", email="mcp2@campus.test")))
     assert not res.isError
     assert "inactive" in res.content[0].text
 
@@ -82,11 +85,13 @@ class FakeLLM:
         return SimpleNamespace(stop_reason="end_turn", content=[SimpleNamespace(type="text", text=f"Tus datos: {resultado}")])
 
 
-def test_flujo_del_chat_con_mcp(make_token):
+def test_flujo_del_chat_con_mcp(make_token, live_server):
     token = make_token(sub="chat-1", email="chat1@campus.test")
     llm = FakeLLM()
-    reply = asyncio.run(
-        run_chat([{"role": "user", "content": "¿Quién soy?"}], f"Bearer {token}", llm=llm, url=URL)
+    result = asyncio.run(
+        run_chat([{"role": "user", "content": "¿Quién soy?"}], f"Bearer {token}", llm=llm, url=live_server)
     )
-    assert "chat1@campus.test" in reply
+    assert "chat1@campus.test" in result.reply
+    assert result.charts == []
+    assert result.tools_used == ["get_user_profile"]
     assert llm.calls == 2

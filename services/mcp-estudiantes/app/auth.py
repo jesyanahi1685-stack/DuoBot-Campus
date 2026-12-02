@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import jwt
 from fastapi import Depends, Header, HTTPException
 from jwt import PyJWKClient
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -77,8 +78,16 @@ def get_or_create_profile(db: Session, user: CurrentUser) -> Profile:
             plan="free",
         )
         db.add(profile)
-        db.commit()
-        db.refresh(profile)
+        try:
+            db.commit()
+        except IntegrityError:
+            # Otra solicitud del mismo usuario puede haber creado el perfil.
+            db.rollback()
+            profile = db.get(Profile, user.user_id)
+            if profile is None:
+                raise
+        else:
+            db.refresh(profile)
     return profile
 
 

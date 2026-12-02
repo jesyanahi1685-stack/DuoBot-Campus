@@ -9,19 +9,25 @@ Agregar herramientas en app/tools/ y registrarlas aqui.
 """
 import logging
 from contextlib import asynccontextmanager
+from datetime import datetime
 from typing import Literal
 
 from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from mcp.server.fastmcp import FastMCP
 from mcp.server.transport_security import TransportSecuritySettings
 from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session
+from starlette.concurrency import run_in_threadpool
 
 from app.auth import current_profile, require_role
 from app.billing import router as billing_router
-from app.chat import run_chat
+from app.chat import ChatResponse, run_chat
 from app.config import settings
+from app.db import get_db
 from app.models import Profile
+from app.quota import QuotaExceeded, consume_chat_quota, quota_clock
 from app.tools import account, dataset_summary
 
 log = logging.getLogger("duobot.estudiantes")
@@ -90,20 +96,26 @@ def admin_ping(_: Profile = Depends(require_role("admin"))):
     return {"ok": True}
 
 
-@app.post("/chat")
+@app.post("/chat", response_model=ChatResponse, responses={429: {"model": QuotaExceeded}})
 async def chat(
     req: ChatRequest,
     authorization: str | None = Header(default=None),
-    _: Profile = Depends(current_profile),
+    profile: Profile = Depends(current_profile),
+    db: Session = Depends(get_db),
+    now: datetime = Depends(quota_clock),
 ):
     if not settings.anthropic_api_key:
         raise HTTPException(status_code=503, detail="El asistente aun no esta configurado")
+    quota = await run_in_threadpool(consume_chat_quota, profile, db, now)
+    if isinstance(quota, QuotaExceeded):
+        return JSONResponse(status_code=429, content=quota.model_dump())
+
     try:
-        reply = await run_chat([m.model_dump() for m in req.messages], authorization or "")
+        result = await run_chat([m.model_dump() for m in req.messages], authorization or "")
     except Exception:  # no filtrar detalles internos al cliente
         log.exception("Fallo el flujo del chat")
         raise HTTPException(status_code=502, detail="No se pudo obtener respuesta del asistente")
-    return {"reply": reply}
+    return ChatResponse(reply=result.reply, charts=result.charts, tools_used=result.tools_used, quota=quota)
 
 
 # El endpoint MCP queda en /mcp (se monta al final para no tapar las rutas anteriores)
