@@ -137,7 +137,7 @@ export default function Home() {
                 <Image
                   src={loginIllustration}
                   alt=""
-                  sizes="(max-width: 460px) calc(100vw - 80px), (max-width: 767px) 384px, (max-width: 992px) 43vw, 406px"
+                  sizes="(max-width: 460px) calc(100vw - 56px), (max-width: 767px) 422px, (max-width: 992px) 48vw, 460px"
                   priority
                 />
               </div>
