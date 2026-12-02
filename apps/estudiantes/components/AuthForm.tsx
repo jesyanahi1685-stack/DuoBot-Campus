@@ -114,7 +114,12 @@ function PasswordField({
   );
 }
 
-type Field = "email" | "password" | "confirmation";
+const nameFields = [
+  { name: "first_name", label: "Nombre", autoComplete: "given-name", placeholder: "María" },
+  { name: "last_name", label: "Apellido", autoComplete: "family-name", placeholder: "García" },
+] as const;
+
+type Field = (typeof nameFields)[number]["name"] | "email" | "password" | "confirmation";
 
 export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
   const [email, setEmail] = useState("");
@@ -148,6 +153,17 @@ export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
       });
     }
 
+    const values = new FormData(form);
+    const firstName = String(values.get("first_name") ?? "").trim();
+    const lastName = String(values.get("last_name") ?? "").trim();
+    if (!signingIn && !firstName) {
+      showFieldError("first_name", "Escribe tu nombre.");
+      return;
+    }
+    if (!signingIn && !lastName) {
+      showFieldError("last_name", "Escribe tu apellido.");
+      return;
+    }
     if (!address || emailInput.validity.typeMismatch) {
       showFieldError("email", "Escribe un correo electrónico válido, como nombre@ejemplo.com.");
       return;
@@ -167,7 +183,10 @@ export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
       const credentials = { email: address, password };
       const { error, data } = signingIn
         ? await supabase.auth.signInWithPassword(credentials)
-        : await supabase.auth.signUp(credentials);
+        : await supabase.auth.signUp({
+          ...credentials,
+          options: { data: { first_name: firstName, last_name: lastName, full_name: `${firstName} ${lastName}` } },
+        });
       if (error?.code === "weak_password") {
         showFieldError("password", authErrors.weak_password);
       } else if (error?.code === "user_already_exists" || error?.code === "email_exists") {
@@ -216,6 +235,31 @@ export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
         <h2 id="auth-title" tabIndex={-1}>{signingIn ? "Inicia sesión" : "Crea tu cuenta"}</h2>
         {signingIn && <p className="mt-2 text-sm">Usa tu correo y contraseña para continuar.</p>}
       </div>
+      {!signingIn && (
+        <div className="grid grid-cols-2 gap-3">
+          {nameFields.map(({ name, label, autoComplete, placeholder }) => {
+            const id = `auth-${name}`;
+            const error = errorFor(name);
+            return (
+              <div className="campus-field content-start" key={name}>
+                <label htmlFor={id} className="campus-label">{label}</label>
+                <input
+                  id={id}
+                  name={name}
+                  autoComplete={autoComplete}
+                  placeholder={placeholder}
+                  aria-describedby={error ? `${id}-error` : undefined}
+                  aria-invalid={error ? true : undefined}
+                  required
+                  onChange={() => clearFieldError(name)}
+                  className="campus-control"
+                />
+                {error && <p id={`${id}-error`} className="campus-auth-field-error" role="alert">{error}</p>}
+              </div>
+            );
+          })}
+        </div>
+      )}
       <div className="campus-field">
         <label htmlFor="auth-email" className="campus-label">Correo electrónico</label>
         <div className="campus-auth-input">
