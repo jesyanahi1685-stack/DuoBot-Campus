@@ -157,6 +157,7 @@ body {
   display: flex;
   flex-direction: column;
   padding: clamp(24px, 4vw, 48px);
+  padding-bottom: 0;
   border-inline-end: 1px solid var(--line);
 }
 .campus-intro h1 {
@@ -169,25 +170,32 @@ body {
 .campus-intro p {
   max-width: 38ch;
   margin-top: 12px;
+  margin-bottom: 12px;
   color: var(--muted);
   line-height: 1.6;
   text-wrap: pretty;
 }
 .campus-intro-illustration {
-  width: 100%;
-  height: auto;
+  /* Recorta el margen transparente que queda bajo la ilustración. */
+  aspect-ratio: 1672 / 787;
+  flex: none;
   margin-top: auto;
-  padding-top: 12px;
+  overflow: hidden;
 }
+.campus-intro-illustration img { width: 100%; height: auto; }
 .campus-login-form {
   min-width: 0;
   display: grid;
   align-content: center;
   padding: clamp(24px, 4vw, 48px);
 }
+@media (min-width: 768px) {
+  /* Compensa el recorte inferior al centrar la tarjeta en la pantalla. */
+  .campus-login { margin-block-end: min(8vw, 85px); }
+}
 @media (max-width: 767px) {
   .campus-login { grid-template-columns: minmax(0, 1fr); width: min(100%, 27rem); }
-  .campus-intro { padding: 24px 24px 16px; border-inline-end: 0; border-bottom: 1px solid var(--line); }
+  .campus-intro { padding: 24px 24px 0; border-inline-end: 0; border-bottom: 1px solid var(--line); }
   .campus-intro p { margin-top: 8px; }
   .campus-login-form { padding: 24px; }
 }
@@ -204,6 +212,24 @@ body {
 }
 .campus-auth-switch button:hover:enabled { color: var(--action-hover); }
 .campus-auth-switch button:disabled { color: var(--muted); cursor: not-allowed; }
+.campus-auth-providers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.campus-auth-providers button { padding-inline: 8px; font-size: .875rem; }
+.campus-auth-providers svg { flex: none; }
+.campus-auth-input { position: relative; }
+.campus-auth-input svg {
+  position: absolute;
+  inset-inline-start: 12px;
+  inset-block-start: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+.campus-auth-input:focus-within svg { color: var(--accent); }
+.campus-auth-input .campus-control { padding-inline-start: 40px; }
 .campus-field { display: grid; gap: 6px; min-width: 0; }
 .campus-label { font-size: .875rem; font-weight: 650; }
 .campus-control {
