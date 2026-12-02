@@ -1,0 +1,194 @@
+"""Historial privado y persistencia de los turnos del chat."""
+from datetime import datetime, timedelta, timezone
+from typing import Literal
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, Request, Response
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, AwareDatetime, field_validator
+from sqlalchemy import delete, select, update
+from sqlalchemy.orm import Session
+
+from app.charts import ChartSpec
+from app.chat import ChatResult
+from app.db import get_db
+from app.guards import current_http_profile
+from app.models.base import Conversation, Message, Profile
+
+router = APIRouter()
+MAX_CONVERSATIONS = 50
+CONTEXT_MESSAGES = 20
+
+
+class ConversationNotFound(Exception):
+    """Una conversación no existe o pertenece a otro usuario."""
+
+
+class ConversationError(BaseModel):
+    code: Literal["conversation_not_found"] = "conversation_not_found"
+    message: str = "No se encontró la conversación."
+
+
+NOT_FOUND = {404: {"model": ConversationError}}
+
+
+async def conversation_not_found(_: Request, __: ConversationNotFound) -> JSONResponse:
+    return JSONResponse(status_code=404, content=ConversationError().model_dump())
+
+
+def _as_utc(value: datetime) -> datetime:
+    # SQLite devuelve las fechas almacenadas sin información de zona horaria.
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+class ConversationItem(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    title: str
+    updated_at: AwareDatetime
+
+    @field_validator("updated_at", mode="before")
+    @classmethod
+    def updated_at_utc(cls, value: datetime) -> datetime:
+        return _as_utc(value)
+
+
+class StoredMessage(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    role: Literal["user", "assistant"]
+    content: str
+    charts: list[ChartSpec] | None
+    tools_used: list[str] | None
+    created_at: AwareDatetime
+
+    @field_validator("created_at", mode="before")
+    @classmethod
+    def created_at_utc(cls, value: datetime) -> datetime:
+        return _as_utc(value)
+
+
+class ConversationDetail(BaseModel):
+    id: UUID
+    title: str
+    messages: list[StoredMessage]
+
+
+def _owned_conversation(db: Session, user_id: str, conversation_id: UUID) -> Conversation:
+    conversation = db.scalar(
+        select(Conversation).where(Conversation.id == conversation_id, Conversation.user_id == user_id)
+    )
+    if conversation is None:
+        raise ConversationNotFound
+    return conversation
+
+
+@router.get("/conversations", response_model=list[ConversationItem])
+def list_conversations(
+    profile: Profile = Depends(current_http_profile),
+    db: Session = Depends(get_db),
+) -> list[ConversationItem]:
+    conversations = db.scalars(
+        select(Conversation)
+        .where(Conversation.user_id == profile.user_id)
+        .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+        .limit(MAX_CONVERSATIONS)
+    )
+    return [ConversationItem.model_validate(conversation) for conversation in conversations]
+
+
+@router.get("/conversations/{conversation_id}", response_model=ConversationDetail, responses=NOT_FOUND)
+def get_conversation(
+    conversation_id: UUID,
+    profile: Profile = Depends(current_http_profile),
+    db: Session = Depends(get_db),
+) -> ConversationDetail:
+    conversation = _owned_conversation(db, profile.user_id, conversation_id)
+    messages = db.scalars(
+        select(Message)
+        .where(Message.conversation_id == conversation.id)
+        .order_by(Message.created_at, Message.id)
+    )
+    return ConversationDetail(
+        id=conversation.id,
+        title=conversation.title,
+        messages=[StoredMessage.model_validate(message) for message in messages],
+    )
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204, responses=NOT_FOUND)
+def delete_conversation(
+    conversation_id: UUID,
+    profile: Profile = Depends(current_http_profile),
+    db: Session = Depends(get_db),
+) -> Response:
+    deleted = db.scalar(
+        delete(Conversation)
+        .where(Conversation.id == conversation_id, Conversation.user_id == profile.user_id)
+        .returning(Conversation.id)
+    )
+    if deleted is None:
+        raise ConversationNotFound
+    db.commit()
+    return Response(status_code=204)
+
+
+def load_context(db: Session, user_id: str, conversation_id: UUID) -> list[dict[str, str]]:
+    _owned_conversation(db, user_id, conversation_id)
+    recent = db.execute(
+        select(Message.role, Message.content)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(CONTEXT_MESSAGES)
+    ).all()
+    # Termina la transacción de lectura antes de esperar al asistente.
+    db.rollback()
+    return [{"role": role, "content": content} for role, content in reversed(recent)]
+
+
+def save_turn(
+    db: Session,
+    user_id: str,
+    conversation_id: UUID | None,
+    first_message: str,
+    user_message: str,
+    result: ChatResult,
+) -> UUID:
+    if conversation_id is None:
+        conversation = Conversation(id=uuid4(), user_id=user_id, title=first_message[:60])
+        db.add(conversation)
+        started_at = datetime.now(timezone.utc)
+        conversation.created_at = started_at
+    else:
+        # La escritura toma un bloqueo incluso en SQLite. Si se borró durante
+        # la llamada al asistente, este turno tampoco debe quedar guardado.
+        conversation = db.scalar(
+            update(Conversation)
+            .where(Conversation.id == conversation_id, Conversation.user_id == user_id)
+            .values(updated_at=Conversation.updated_at)
+            .returning(Conversation)
+        )
+        if conversation is None:
+            raise ConversationNotFound
+        started_at = max(datetime.now(timezone.utc), _as_utc(conversation.updated_at) + timedelta(microseconds=1))
+
+    ended_at = started_at + timedelta(microseconds=1)
+    conversation.updated_at = ended_at
+    stored_id = conversation.id
+    db.flush()
+    db.add_all(
+        [
+            Message(conversation_id=stored_id, role="user", content=user_message, created_at=started_at),
+            Message(
+                conversation_id=stored_id,
+                role="assistant",
+                content=result.reply,
+                charts=[chart.model_dump(mode="json") for chart in result.charts],
+                tools_used=result.tools_used,
+                created_at=ended_at,
+            ),
+        ]
+    )
+    db.commit()
+    return stored_id

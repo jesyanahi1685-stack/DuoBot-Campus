@@ -1,4 +1,5 @@
-"""Controles de acceso para las herramientas MCP."""
+"""Controles de acceso para herramientas MCP y rutas de historial."""
+from fastapi import HTTPException, Request
 from mcp.server.fastmcp import Context
 from mcp.server.fastmcp.exceptions import ToolError
 from sqlalchemy.exc import SQLAlchemyError
@@ -8,9 +9,9 @@ from app.db import SessionLocal
 from app.models import Profile
 
 
-def authenticated_user(ctx: Context) -> CurrentUser:
+def authenticated_user(ctx: Context | Request) -> CurrentUser:
     """Verifica el JWT de las herramientas que solo requieren identidad."""
-    request = ctx.request_context.request
+    request = ctx if isinstance(ctx, Request) else ctx.request_context.request
     authorization = request.headers.get("authorization") if request is not None else None
     try:
         return verify_token(authorization)
@@ -18,7 +19,7 @@ def authenticated_user(ctx: Context) -> CurrentUser:
         raise ToolError(f"authentication_required: {exc}") from None
 
 
-def authenticate(ctx: Context, *, create_profile: bool = False) -> Profile:
+def authenticate(ctx: Context | Request, *, create_profile: bool = False) -> Profile:
     """Verifica el JWT y recupera el perfil local."""
     user = authenticated_user(ctx)
     try:
@@ -30,6 +31,15 @@ def authenticate(ctx: Context, *, create_profile: bool = False) -> Profile:
     if profile is None:
         raise ToolError("permission_denied: No se encontró el perfil del usuario.")
     return profile
+
+
+def current_http_profile(request: Request) -> Profile:
+    try:
+        return authenticate(request, create_profile=True)
+    except ToolError as exc:
+        code, _, message = str(exc).partition(": ")
+        status = {"authentication_required": 401, "permission_denied": 403}.get(code, 503)
+        raise HTTPException(status_code=status, detail=message) from None
 
 
 def require_role(profile: Profile, role: str) -> None:

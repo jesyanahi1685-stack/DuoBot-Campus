@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import UUID
 
 import httpx
 import pytest
@@ -102,7 +103,9 @@ async def test_chat_charts(post_chat, monkeypatch, caplog, case):
 
     response = await post_chat(f"chart-{case}")
     assert response.status_code == 200
-    assert response.json() == {
+    body = response.json()
+    assert UUID(body.pop("conversation_id")).version == 4
+    assert body == {
         "reply": "Respuesta",
         "charts": [CHART] if valid else [],
         "tools_used": ["estadisticas", "ping"],

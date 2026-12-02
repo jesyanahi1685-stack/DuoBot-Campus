@@ -11,6 +11,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import get_args
 from unittest.mock import Mock
+from uuid import UUID
 
 import httpx
 import jwt
@@ -217,7 +218,9 @@ def test_chat_queries_career_by_name(mcp_url, make_token, mongo, monkeypatch):
         trust_env=False,
     )
     assert response.status_code == 200
-    assert response.json() == {
+    body = response.json()
+    assert UUID(body.pop("conversation_id")).version == 4
+    assert body == {
         "reply": "La cohorte es demasiado pequeña para mostrar sus estadísticas.",
         "charts": [],
         "tools_used": [TOOL],

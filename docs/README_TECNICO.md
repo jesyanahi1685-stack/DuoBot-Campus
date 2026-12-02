@@ -183,8 +183,8 @@ Pendiente de definir al desplegar: variables en cada plataforma, `FRONTEND_URL` 
 ### Contrato de chat
 
 En ambos servicios, un `POST /chat` autenticado responde con `reply` (texto),
-`charts` (lista de gráficas), `tools_used` (nombres únicos en orden de uso)
-y `quota` (objeto con `limit`, `used` y `remaining`).
+`charts` (lista de gráficas), `tools_used` (nombres únicos en orden de uso),
+`quota` (objeto con `limit`, `used` y `remaining`) y `conversation_id` (UUID).
 
 Una herramienta puede devolver `chart` junto con `summary` y `data`. El campo
 `chart` contiene `type` (`bar`, `line`, `scatter` o `pie`), `title`, un eje
@@ -201,6 +201,35 @@ en `America/Monterrey`. Los límites `FREE_DAILY_MESSAGES` (15) y
 Al agotarse, el servicio devuelve HTTP 429 con `code` igual a
 `quota_exceeded`, `message`, `limit` y `remaining` igual a 0.
 La migración Alembic `0003` crea el contador.
+
+### Historial
+
+`POST /chat` acepta `conversation_id` opcional junto a `messages`. El último
+mensaje del arreglo debe ser del usuario. Cada `content` admite hasta 4,000
+caracteres. Superar el límite devuelve HTTP 422 sin consumir cuota.
+
+Cuando se omite el identificador se inicia una conversación con los primeros
+60 caracteres del primer mensaje como título. Para conservar la compatibilidad,
+Claude recibe el arreglo enviado en ese primer turno. Al continuar una
+conversación, Claude recibe los últimos 20 mensajes guardados en orden
+cronológico y el mensaje nuevo. El historial persiste solo el último mensaje de
+usuario del arreglo y la respuesta actual, con sus gráficas y herramientas.
+
+La conversación se verifica después de consumir la cuota y antes de llamar a
+Claude. La conversación nueva y el par de mensajes se guardan en una sola
+transacción cuando Claude responde. Si Claude falla, el historial conserva su
+estado anterior y la cuota ya consumida se mantiene.
+
+- `GET /conversations` devuelve hasta 50 elementos `{id, title, updated_at}`
+  del usuario, del más reciente al más antiguo.
+- `GET /conversations/{id}` devuelve `{id, title, messages}`. Los mensajes
+  llevan `role`, `content`, `charts`, `tools_used` y `created_at`.
+- `DELETE /conversations/{id}` devuelve HTTP 204 y elimina también los mensajes.
+
+Las tres rutas requieren autenticación. Consultar, continuar o borrar una
+conversación ausente o ajena devuelve HTTP 404 con
+`{"code": "conversation_not_found", "message": "No se encontró la conversación."}`.
+La migración Alembic `0004` crea las dos tablas del historial.
 
 Los guards de herramientas MCP emiten `authentication_required` para
 credenciales faltantes o inválidas, `permission_denied` para un perfil o
