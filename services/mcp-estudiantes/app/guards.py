@@ -4,7 +4,7 @@ from mcp.server.fastmcp import Context
 from mcp.server.fastmcp.exceptions import ToolError
 from sqlalchemy.exc import SQLAlchemyError
 
-from app.auth import AuthError, CurrentUser, get_or_create_profile, verify_token
+from app.auth import AUTHENTICATION_CODE, AuthError, CurrentUser, get_or_create_profile, verify_token
 from app.db import SessionLocal
 from app.models import Profile
 
@@ -16,7 +16,9 @@ def authenticated_user(ctx: Context | Request) -> CurrentUser:
     try:
         return verify_token(authorization)
     except AuthError as exc:
-        raise ToolError(f"authentication_required: {exc}") from None
+        if isinstance(ctx, Request):
+            raise
+        raise ToolError(f"{AUTHENTICATION_CODE}: {exc}") from None
 
 
 def authenticate(ctx: Context | Request, *, create_profile: bool = False) -> Profile:
@@ -38,7 +40,7 @@ def current_http_profile(request: Request) -> Profile:
         return authenticate(request, create_profile=True)
     except ToolError as exc:
         code, _, message = str(exc).partition(": ")
-        status = {"authentication_required": 401, "permission_denied": 403}.get(code, 503)
+        status = 403 if code == "permission_denied" else 503
         raise HTTPException(status_code=status, detail=message) from None
 
 

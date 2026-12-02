@@ -6,10 +6,12 @@
 El rol y el plan se leen SIEMPRE de nuestra base (no del token). Para volver admin
 a alguien: UPDATE profiles SET role = 'admin' WHERE email = '...'.
 """
+import logging
 from dataclasses import dataclass
 
 import jwt
-from fastapi import Depends, Header, HTTPException
+from fastapi import Depends, Header, HTTPException, Request
+from fastapi.responses import JSONResponse
 from jwt import PyJWKClient
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -19,8 +21,25 @@ from app.db import get_db
 from app.models import Profile
 
 
+log = logging.getLogger(__name__)
+AUTHENTICATION_CODE = "authentication_required"
+AUTHENTICATION_MESSAGE = "Se requiere autenticación."
+
+
 class AuthError(Exception):
-    """Mensaje seguro para mostrar al cliente."""
+    """Fallo de autenticación. El motivo se registra exclusivamente en el servidor."""
+
+    def __init__(self, reason: str):
+        log.warning("Autenticación rechazada: %s", reason)
+        super().__init__(AUTHENTICATION_MESSAGE)
+
+
+async def authentication_required(_: Request, __: AuthError) -> JSONResponse:
+    return JSONResponse(
+        status_code=401,
+        content={"code": AUTHENTICATION_CODE, "message": AUTHENTICATION_MESSAGE},
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 @dataclass
@@ -32,25 +51,24 @@ class CurrentUser:
 _jwks_client: PyJWKClient | None = None
 
 
-def _signing_key(token: str):
+def _signing_key(token: str, issuer: str):
     global _jwks_client
     try:
         alg = jwt.get_unverified_header(token).get("alg")
     except jwt.PyJWTError as exc:
-        raise AuthError("Token invalido") from exc
+        raise AuthError(type(exc).__name__) from None
     if alg == "HS256":
         if not settings.supabase_jwt_secret:
             raise AuthError("El servidor no tiene configurado el secreto JWT")
         return settings.supabase_jwt_secret, ["HS256"]
-    if alg in ("ES256", "RS256") and settings.supabase_url:
-        if _jwks_client is None:
-            _jwks_client = PyJWKClient(
-                f"{settings.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
-            )
+    if alg in ("ES256", "RS256"):
+        jwks_url = f"{issuer}/.well-known/jwks.json"
+        if _jwks_client is None or _jwks_client.uri != jwks_url:
+            _jwks_client = PyJWKClient(jwks_url)
         try:
             return _jwks_client.get_signing_key_from_jwt(token).key, [alg]
         except jwt.PyJWTError as exc:
-            raise AuthError("No se pudo validar la firma del token") from exc
+            raise AuthError(type(exc).__name__) from None
     raise AuthError("Algoritmo de token no soportado")
 
 
@@ -58,12 +76,25 @@ def verify_token(authorization: str | None) -> CurrentUser:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise AuthError("Falta el token de autorizacion")
     token = authorization.split(" ", 1)[1].strip()
-    key, algorithms = _signing_key(token)
+    supabase_url = settings.supabase_url.rstrip("/")
+    if not supabase_url:
+        raise AuthError("SUPABASE_URL sin configurar")
+    issuer = f"{supabase_url}/auth/v1"
+    key, algorithms = _signing_key(token, issuer)
     try:
-        claims = jwt.decode(token, key, algorithms=algorithms, audience="authenticated")
-    except jwt.PyJWTError as exc:
-        raise AuthError("Token invalido o expirado") from exc
-    if not claims.get("sub"):
+        claims = jwt.decode(
+            token,
+            key,
+            algorithms=algorithms,
+            audience="authenticated",
+            issuer=(issuer,),
+            options={"strict_aud": True},
+        )
+    except jwt.MissingRequiredClaimError as exc:
+        raise AuthError(f"Claim requerido ausente: {exc.claim}") from None
+    except (jwt.PyJWTError, TypeError, ValueError) as exc:
+        raise AuthError(type(exc).__name__) from None
+    if not isinstance(claims.get("sub"), str) or not claims["sub"]:
         raise AuthError("Token sin usuario")
     return CurrentUser(user_id=claims["sub"], email=claims.get("email"))
 
@@ -95,10 +126,7 @@ def current_profile(
     authorization: str | None = Header(default=None),
     db: Session = Depends(get_db),
 ) -> Profile:
-    try:
-        user = verify_token(authorization)
-    except AuthError as exc:
-        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    user = verify_token(authorization)
     return get_or_create_profile(db, user)
 
 
