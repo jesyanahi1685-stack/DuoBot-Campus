@@ -133,13 +133,14 @@ export default function Home() {
             <section className="campus-intro" aria-labelledby="campus-intro-title">
               <h1 id="campus-intro-title">Entiende el <span>desempeño</span> estudiantil.</h1>
               <p>Consulta el desempeño estudiantil y pide que te expliquemos los resultados.</p>
-              <Image
-                src={loginIllustration}
-                alt=""
-                className="campus-intro-illustration"
-                sizes="(max-width: 460px) calc(100vw - 80px), (max-width: 767px) 384px, (max-width: 992px) 43vw, 406px"
-                priority
-              />
+              <div className="campus-intro-illustration">
+                <Image
+                  src={loginIllustration}
+                  alt=""
+                  sizes="(max-width: 460px) calc(100vw - 80px), (max-width: 767px) 384px, (max-width: 992px) 43vw, 406px"
+                  priority
+                />
+              </div>
             </section>
             <div className="campus-login-form">
               {!ready ? (
