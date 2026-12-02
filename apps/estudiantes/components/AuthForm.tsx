@@ -54,6 +54,7 @@ export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
           name="email"
           type="email"
           autoComplete="email"
+          placeholder="tu.correo@ejemplo.com"
           required
           value={email}
           onChange={(e) => setEmail(e.target.value)}
@@ -67,6 +68,7 @@ export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
           name="password"
           type="password"
           autoComplete={signingIn ? "current-password" : "new-password"}
+          placeholder={signingIn ? "••••••••" : "Elige una contraseña"}
           aria-describedby={signingIn ? undefined : "auth-password-help"}
           required
           minLength={6}
@@ -85,17 +87,19 @@ export default function AuthForm({ supabase }: { supabase: SupabaseClient }) {
       <button type="submit" disabled={loading} className="campus-button">
         {signingIn ? (loading ? "Iniciando sesión…" : "Iniciar sesión") : (loading ? "Creando cuenta…" : "Crear cuenta")}
       </button>
-      <button
-        type="button"
-        disabled={loading}
-        onClick={() => {
-          setMode(signingIn ? "signup" : "login");
-          setMessage(null);
-        }}
-        className="campus-button campus-button-text justify-self-start"
-      >
-        {signingIn ? "¿No tienes cuenta? Regístrate" : "¿Ya tienes cuenta? Inicia sesión"}
-      </button>
+      <p className="campus-auth-switch">
+        {signingIn ? "¿No tienes cuenta?" : "¿Ya tienes cuenta?"}{" "}
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => {
+            setMode(signingIn ? "signup" : "login");
+            setMessage(null);
+          }}
+        >
+          {signingIn ? "Regístrate" : "Inicia sesión"}
+        </button>
+      </p>
     </form>
   );
 }
