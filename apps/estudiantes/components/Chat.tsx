@@ -5,6 +5,7 @@ import PromptBar from "./PromptBar";
 import SplitText from "./SplitText";
 import ThoughtLine from "./ThoughtLine";
 import { API_URL } from "@/lib/config";
+import { requestChat } from "@/lib/chat-request";
 
 const MAX_QUESTION_LENGTH = 4000;
 const examples = [
@@ -188,11 +189,14 @@ function AssistantMessage({ content }: { content: string }) {
 
 export default function Chat({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
   const [messages, setMessages] = useState<Msg[]>([]);
+  const [conversationId, setConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const pending = useRef(false);
+  const pending = useRef<AbortController | null>(null);
+
+  useEffect(() => () => pending.current?.abort(), []);
   const composer = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const followConversation = useRef(true);
@@ -212,12 +216,25 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
 
   const nearLimit = input.length >= MAX_QUESTION_LENGTH - 200;
 
+  function newConversation() {
+    pending.current?.abort();
+    pending.current = null;
+    setLoading(false);
+    setConversationId(null);
+    setMessages([]);
+    setInput("");
+    setError(null);
+    followConversation.current = true;
+    composer.current?.focus();
+  }
+
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const draft = input;
     const text = draft.trim();
     if (!text || pending.current) return;
-    pending.current = true;
+    const controller = new AbortController();
+    pending.current = controller;
     const next: Msg[] = [...messages, { role: "user", content: text }];
     followConversation.current = true;
     setMessages(next);
@@ -225,13 +242,11 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     setError(null);
     setLoading(true);
     try {
-      const res = await fetch(`${API_URL}/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ messages: next }),
-      });
+      const { response: res, data } = await requestChat(
+        `${API_URL}/chat`, token, text, conversationId, controller.signal, () => setConversationId(null),
+      );
+      if (controller.signal.aborted) return;
       if (res.status === 401) return onUnauthorized();
-      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         if (res.status === 403) throw new Error("Tu cuenta no tiene permiso para esta consulta.");
         if (res.status === 429) throw new Error("Espera un momento antes de volver a enviar la pregunta.");
@@ -241,15 +256,19 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
       if (typeof data.reply !== "string" || !data.reply.trim()) {
         throw new Error("DuoBot no devolvió una respuesta. Puedes volver a enviar tu pregunta.");
       }
+      setConversationId(typeof data.conversation_id === "string" ? data.conversation_id : null);
       setMessages([...next, { role: "assistant", content: data.reply }]);
     } catch (err) {
+      if (controller.signal.aborted) return;
       setMessages(messages);
       setInput(draft);
       composer.current?.focus();
       setError(err instanceof Error && !(err instanceof TypeError) ? err.message : "No pudimos conectar. Vuelve a intentarlo.");
     } finally {
-      pending.current = false;
-      setLoading(false);
+      if (pending.current === controller) {
+        pending.current = null;
+        if (!controller.signal.aborted) setLoading(false);
+      }
     }
   }
 
@@ -279,6 +298,11 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
       ) : (
         <>
           <h1 id="chat-title" className="sr-only">{greeting}</h1>
+          <div className="flex justify-end">
+            <button type="button" className="campus-button campus-button-secondary" onClick={newConversation}>
+              Nueva conversación
+            </button>
+          </div>
           <div
             ref={log}
             className="campus-thread-log"
