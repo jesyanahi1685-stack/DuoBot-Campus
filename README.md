@@ -199,3 +199,9 @@ Cada backend crea un perfil propio la primera vez que la persona entra a su app,
   <sub><a href="#duobot-campus">↑ Volver arriba</a></sub>
 
 </div>
+
+
+### Aporte 1 — Modelos y analítica de Estudiantes
+
+Se añadieron herramientas MCP de gráficas, clustering y riesgo sintético.
+Consulta [implementación y pruebas](docs/APORTE1_ESTUDIANTES.md) y [ficha corta del modelo](docs/FICHA_MODELOS_ESTUDIANTES.md).

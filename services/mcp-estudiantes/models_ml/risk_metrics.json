@@ -1,0 +1,36 @@
+{
+  "accuracy": 0.76748,
+  "confusion_matrix_tn_fp_fn_tp": [
+    451,
+    113,
+    40,
+    54
+  ],
+  "dataset_sha256": "095d723a034b2b00dc069f29201137b68237ea0463f83cfac9748f1d6065ef72",
+  "decision_threshold": 0.2,
+  "desertor_prevalence_test": 0.14286,
+  "f1": 0.41379,
+  "features": [
+    "previous_average",
+    "current_average",
+    "attendance_rate",
+    "subjects_failed",
+    "study_hours",
+    "subjects_enrolled",
+    "scholarship",
+    "employment_status"
+  ],
+  "model": "logistic_regression",
+  "negative_class": "Graduado",
+  "note": "Solo datos sintéticos; no validado para decisiones sobre alumnos reales. Los activos están censurados.",
+  "positive_class": "Desertor",
+  "precision": 0.32335,
+  "recall": 0.57447,
+  "roc_auc": 0.77152,
+  "samples_active_excluded": 1713,
+  "samples_labeled": 3287,
+  "samples_total": 5000,
+  "seed": 42,
+  "test_count": 658,
+  "train_count": 2629
+}
