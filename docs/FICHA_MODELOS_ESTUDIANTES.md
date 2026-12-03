@@ -11,7 +11,7 @@
 
 **Datos excluidos intencionalmente:** `academic_status`, `exit_date`, nombre, correo, `student_id` y fechas: no se usan como predictores. El ID únicamente localiza registros sintéticos en MongoDB.
 
-**Reproducibilidad:** `python data/seed/estudiantes/generate_students.py`; `python ml/train_clustering.py`; `python ml/train_risk.py` desde la raíz. Los scripts guardan parámetros portables (`*_parameters.json`), métricas (`*_metrics.json`) y artefactos opcionales de entrenamiento (`*.joblib`) en `services/mcp-estudiantes/models_ml/`. El servidor utiliza **JSON de parámetros**, no deserializa archivos `joblib` provenientes de usuarios. Las métricas se obtuvieron con scikit-learn 1.8.0 y numpy 2.3.5; pueden variar marginalmente con otras versiones.
+**Reproducibilidad:** `python data/seed/estudiantes/generate_students.py`; `python ml/train_clustering.py`; `python ml/train_risk.py` desde la raíz. Los scripts guardan parámetros portables (`*_parameters.json`), métricas (`*_metrics.json`) y artefactos opcionales de entrenamiento (`*.joblib`) en `services/mcp-estudiantes/models_ml/`. El servidor utiliza **JSON de parámetros**, no deserializa archivos `joblib` provenientes de usuarios. Las métricas se obtuvieron con scikit-learn 1.9.1 y numpy 2.3.4; pueden variar marginalmente con otras versiones.
 
 **Privacidad:** todas las herramientas exigen token válido. `generate_chart` agrupa cohortes y oculta las menores de 10 alumnos. `run_clustering(k)` requiere plan premium y devuelve solamente grupos de 10 o más; `predict_risk(student_id)` requiere premium y devuelve únicamente ID, puntaje y categoría sobre un alumno *sintético activo*. El plan proviene de la base de datos del servidor, no del argumento de la herramienta ni del JWT.
 

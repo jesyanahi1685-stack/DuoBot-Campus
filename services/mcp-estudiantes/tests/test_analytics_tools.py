@@ -2,43 +2,19 @@
 import asyncio
 import json
 import random
-import socket
-import threading
 import time
 from contextlib import nullcontext
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
-import uvicorn
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
-from app.main import app
 from app.models import Profile
 from app.tools import analytics
-
-
-@pytest.fixture(scope="module")
-def mcp_url():
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        thread.start()
-        try:
-            for _ in range(150):
-                if server.started:
-                    break
-                time.sleep(0.02)
-            assert server.started, "No se inició el servidor MCP de pruebas"
-            yield f"http://127.0.0.1:{port}/mcp"
-        finally:
-            server.should_exit = True
-            thread.join(timeout=5)
 
 
 async def _mcp_call(url, name, token, args):
@@ -114,27 +90,27 @@ def fake_students():
 
 
 # === generate_chart (gratuito y premium) ===
-def test_generate_chart_valid(mcp_url, user, mongo):
+def test_generate_chart_valid(live_server, user, mongo):
     mongo.aggregate.return_value = nullcontext(iter([
         {"_id": 1, "student_count": 24, "value": 84.125, "valid_count": 24},
         {"_id": 2, "student_count": 18, "value": 77.5, "valid_count": 18},
     ]))
-    result = data(call(mcp_url, "generate_chart", user("premium"),
+    result = data(call(live_server, "generate_chart", user("premium"),
                        indicador="average_grade", agrupacion="semester", tipo="bar"))
     assert result["status"] == "ok"
     assert result["chart"]["series"][0]["values"] == [84.12, 77.5]
     assert result["chart"]["x"]["values"] == ["1", "2"]
 
 
-def test_generate_chart_without_token(mcp_url, mongo):
-    fail(call(mcp_url, "generate_chart", None,
+def test_generate_chart_without_token(live_server, mongo):
+    fail(call(live_server, "generate_chart", None,
               indicador="student_count", agrupacion="career", tipo="bar"), "authentication_required")
     mongo.aggregate.assert_not_called()
 
 
-def test_generate_chart_free_plan_allowed(mcp_url, user, mongo):
+def test_generate_chart_free_plan_allowed(live_server, user, mongo):
     mongo.aggregate.return_value = nullcontext(iter([{"_id": "01", "student_count": 25}]))
-    result = data(call(mcp_url, "generate_chart", user("free"),
+    result = data(call(live_server, "generate_chart", user("free"),
                        indicador="student_count", agrupacion="career", tipo="pie"))
     assert result["status"] == "ok" and result["chart"]["type"] == "pie"
 
@@ -145,90 +121,90 @@ def test_generate_chart_free_plan_allowed(mcp_url, user, mongo):
     {"indicador": "average_grade", "agrupacion": "career", "tipo": "pie"},
     {"indicador": "student_count", "agrupacion": "career", "tipo": "bar", "extra": "x"},
 ])
-def test_generate_chart_invalid_input(mcp_url, user, mongo, args):
-    result = call(mcp_url, "generate_chart", user(), **args)
+def test_generate_chart_invalid_input(live_server, user, mongo, args):
+    result = call(live_server, "generate_chart", user(), **args)
     assert result.isError
     mongo.aggregate.assert_not_called()
 
 
-def test_generate_chart_no_data(mcp_url, user, mongo):
+def test_generate_chart_no_data(live_server, user, mongo):
     mongo.aggregate.return_value = nullcontext(iter([]))
-    result = data(call(mcp_url, "generate_chart", user(),
+    result = data(call(live_server, "generate_chart", user(),
                        indicador="student_count", agrupacion="career", tipo="bar"))
     assert result["status"] == "no_data"
 
 
-def test_generate_chart_privacy_small_group(mcp_url, user, mongo):
+def test_generate_chart_privacy_small_group(live_server, user, mongo):
     mongo.aggregate.return_value = nullcontext(iter([{"_id": "01", "student_count": 9}]))
-    result = data(call(mcp_url, "generate_chart", user(),
+    result = data(call(live_server, "generate_chart", user(),
                        indicador="student_count", agrupacion="career", tipo="bar"))
     assert result["status"] == "suppressed" and "chart" not in result
 
 
 # === run_clustering (premium) ===
-def test_run_clustering_valid(mcp_url, user, mongo):
+def test_run_clustering_valid(live_server, user, mongo):
     mongo.find.return_value = Cursor(fake_students())
-    result = data(call(mcp_url, "run_clustering", user("premium"), k=3))
+    result = data(call(live_server, "run_clustering", user("premium"), k=3))
     assert result["status"] == "ok" and result["k"] == 3
     assert sum(group["student_count"] for group in result["clusters"]) == 120
     assert all(group["student_count"] >= 10 for group in result["clusters"])
     assert 0 <= result["silhouette"] <= 1
 
 
-def test_run_clustering_without_token(mcp_url, mongo):
-    fail(call(mcp_url, "run_clustering", k=3), "authentication_required")
+def test_run_clustering_without_token(live_server, mongo):
+    fail(call(live_server, "run_clustering", k=3), "authentication_required")
     mongo.find.assert_not_called()
 
 
-def test_run_clustering_free_plan_denied(mcp_url, user, mongo):
-    fail(call(mcp_url, "run_clustering", user("free"), k=3), "premium_required")
+def test_run_clustering_free_plan_denied(live_server, user, mongo):
+    fail(call(live_server, "run_clustering", user("free"), k=3), "premium_required")
     mongo.find.assert_not_called()
 
 
 @pytest.mark.parametrize("k", [1, 9, "3", True, 2.5])
-def test_run_clustering_invalid_input(mcp_url, user, mongo, k):
-    fail(call(mcp_url, "run_clustering", user("premium"), k=k), "validation")
+def test_run_clustering_invalid_input(live_server, user, mongo, k):
+    fail(call(live_server, "run_clustering", user("premium"), k=k), "validation")
     mongo.find.assert_not_called()
 
 
-def test_run_clustering_no_data(mcp_url, user, mongo):
+def test_run_clustering_no_data(live_server, user, mongo):
     mongo.find.return_value = Cursor([])
-    assert data(call(mcp_url, "run_clustering", user("premium"), k=3))["status"] == "no_data"
+    assert data(call(live_server, "run_clustering", user("premium"), k=3))["status"] == "no_data"
 
 
 # === predict_risk (premium) ===
-def test_predict_risk_valid(mcp_url, user, mongo):
+def test_predict_risk_valid(live_server, user, mongo):
     mongo.find_one.return_value = fake_students()[10]
-    result = data(call(mcp_url, "predict_risk", user("premium"), student_id=100011))
+    result = data(call(live_server, "predict_risk", user("premium"), student_id=100011))
     assert result["status"] == "ok" and 0 <= result["risk_score"] <= 1
     assert result["risk_level"] in {"bajo", "moderado", "alto"}
     assert "email" not in result
 
 
-def test_predict_risk_without_token(mcp_url, mongo):
-    fail(call(mcp_url, "predict_risk", student_id=100011), "authentication_required")
+def test_predict_risk_without_token(live_server, mongo):
+    fail(call(live_server, "predict_risk", student_id=100011), "authentication_required")
     mongo.find_one.assert_not_called()
 
 
-def test_predict_risk_free_plan_denied(mcp_url, user, mongo):
-    fail(call(mcp_url, "predict_risk", user("free"), student_id=100011), "premium_required")
+def test_predict_risk_free_plan_denied(live_server, user, mongo):
+    fail(call(live_server, "predict_risk", user("free"), student_id=100011), "premium_required")
     mongo.find_one.assert_not_called()
 
 
 @pytest.mark.parametrize("student_id", [0, -1, "100001", True, None, 1.5])
-def test_predict_risk_invalid_input(mcp_url, user, mongo, student_id):
-    fail(call(mcp_url, "predict_risk", user("premium"), student_id=student_id), "validation")
+def test_predict_risk_invalid_input(live_server, user, mongo, student_id):
+    fail(call(live_server, "predict_risk", user("premium"), student_id=student_id), "validation")
     mongo.find_one.assert_not_called()
 
 
-def test_predict_risk_no_data(mcp_url, user, mongo):
+def test_predict_risk_no_data(live_server, user, mongo):
     mongo.find_one.return_value = None
-    assert data(call(mcp_url, "predict_risk", user("premium"), student_id=100011))["status"] == "no_data"
+    assert data(call(live_server, "predict_risk", user("premium"), student_id=100011))["status"] == "no_data"
 
 
-def test_predict_risk_only_active(mcp_url, user, mongo):
+def test_predict_risk_only_active(live_server, user, mongo):
     mongo.find_one.return_value = {**fake_students()[0], "academic_status": "Graduado"}
-    result = data(call(mcp_url, "predict_risk", user("premium"), student_id=100001))
+    result = data(call(live_server, "predict_risk", user("premium"), student_id=100001))
     assert result["status"] == "not_applicable" and "risk_score" not in result
 
 # === Datos no disponibles: conexión fallida (además de colecciones vacías) ===
@@ -237,9 +213,9 @@ def test_predict_risk_only_active(mcp_url, user, mongo):
     ("run_clustering", {"k": 3}, "find"),
     ("predict_risk", {"student_id": 100001}, "find_one"),
 ])
-def test_tools_mongo_unavailable(mcp_url, user, mongo, name, args, method):
+def test_tools_mongo_unavailable(live_server, user, mongo, name, args, method):
     from pymongo.errors import ConnectionFailure
     getattr(mongo, method).side_effect = ConnectionFailure("detalle secreto de conexión")
-    result = call(mcp_url, name, user("premium"), **args)
+    result = call(live_server, name, user("premium"), **args)
     fail(result, "mongo_unavailable")
     assert "detalle secreto" not in result.content[0].text
