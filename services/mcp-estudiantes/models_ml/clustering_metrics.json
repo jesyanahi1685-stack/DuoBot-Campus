@@ -1,0 +1,25 @@
+{
+  "cluster_counts": {
+    "0": 1677,
+    "1": 1734,
+    "2": 1589
+  },
+  "dataset_sha256": "095d723a034b2b00dc069f29201137b68237ea0463f83cfac9748f1d6065ef72",
+  "davies_bouldin": 2.09132,
+  "features": [
+    "previous_average",
+    "current_average",
+    "attendance_rate",
+    "subjects_failed",
+    "study_hours",
+    "subjects_enrolled",
+    "scholarship",
+    "employment_status"
+  ],
+  "k": 3,
+  "model": "kmeans",
+  "note": "Agrupamientos exploratorios sobre registros sintéticos; no son diagnósticos.",
+  "samples": 5000,
+  "seed": 42,
+  "silhouette": 0.14678
+}

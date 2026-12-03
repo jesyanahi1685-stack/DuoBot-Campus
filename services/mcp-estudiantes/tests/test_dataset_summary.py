@@ -2,9 +2,6 @@ import asyncio
 import csv
 import json
 import os
-import runpy
-import socket
-import threading
 import time
 from contextlib import nullcontext
 from pathlib import Path
@@ -16,7 +13,6 @@ from uuid import UUID
 import httpx
 import jwt
 import pytest
-import uvicorn
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from pymongo.errors import OperationFailure, ServerSelectionTimeoutError
@@ -30,28 +26,6 @@ from app.tools import dataset_summary
 SERVICE = Path(__file__).resolve().parents[1]
 DATA = SERVICE.parents[1] / "data"
 TOOL = "query_dataset_summary"
-
-
-@pytest.fixture(scope="module")
-def mcp_url():
-    # Usar otra instancia de FastMCP para conservar la prueba de /health existente.
-    app = runpy.run_path(str(SERVICE / "app" / "main.py"))["app"]
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        thread.start()
-        try:
-            for _ in range(100):
-                if server.started:
-                    break
-                time.sleep(0.02)
-            assert server.started, "El servidor MCP de pruebas no inició"
-            yield f"http://127.0.0.1:{port}/mcp"
-        finally:
-            server.should_exit = True
-            thread.join(timeout=5)
 
 
 async def _mcp(url, token, tool=None, args=None):
@@ -99,13 +73,13 @@ def mongo(monkeypatch):
     return SimpleNamespace(collection=collection, connect=connect)
 
 
-def test_discovery_and_catalog(mcp_url):
-    tools = asyncio.run(_mcp(mcp_url, None))
+def test_discovery_and_catalog(live_server):
+    tools = asyncio.run(_mcp(live_server, None))
     assert {"ping", TOOL} <= tools.keys()
     assert tools[TOOL]["additionalProperties"] is False
     properties = tools[TOOL]["properties"]
     assert set(properties) == {"career_id", "enrollment_year", "career_name"}
-    assert not asyncio.run(_mcp(mcp_url, None, "ping")).isError
+    assert not asyncio.run(_mcp(live_server, None, "ping")).isError
     catalog = json.loads((DATA / "seed" / "shared" / "carreras.json").read_text(encoding="utf-8"))
     assert {career["career_id"] for career in catalog} == set(get_args(CareerId))
     assert {"type": "string", "enum": list(get_args(CareerId))} in properties["career_id"]["anyOf"]
@@ -114,7 +88,7 @@ def test_discovery_and_catalog(mcp_url):
 
 
 @pytest.mark.parametrize("kind", ["missing", "invalid", "expired", "no_subject", "empty_subject"])
-def test_requires_authentication(mcp_url, make_token, mongo, kind):
+def test_requires_authentication(live_server, make_token, mongo, kind):
     tokens = {
         "missing": None,
         "invalid": "invalid-token",
@@ -122,7 +96,7 @@ def test_requires_authentication(mcp_url, make_token, mongo, kind):
         "no_subject": make_token(sub=None),
         "empty_subject": make_token(sub=""),
     }
-    result = _call(mcp_url, tokens[kind], career_name="Ingeniería Ambiental")
+    result = _call(live_server, tokens[kind], career_name="Ingeniería Ambiental")
     assert result.isError and "authentication_required" in result.content[0].text
     mongo.connect.assert_not_called()
 
@@ -132,8 +106,8 @@ def test_requires_authentication(mcp_url, make_token, mongo, kind):
     {"career_name": 2}, {"enrollment_year": 2013},
     {"enrollment_year": "2025"}, {"enrollment_year": True}, {"collection": "students"}, {"student_id": 100001},
 ])
-def test_rejects_invalid_arguments(mcp_url, make_token, mongo, args):
-    result = _call(mcp_url, make_token(), **args)
+def test_rejects_invalid_arguments(live_server, make_token, mongo, args):
+    result = _call(live_server, make_token(), **args)
     assert result.isError and "validation error" in result.content[0].text.lower()
     mongo.connect.assert_not_called()
 
@@ -145,8 +119,8 @@ def test_rejects_invalid_arguments(mcp_url, make_token, mongo, args):
     ({"career_name": "Ingeniería Ambiental", "career_id": "02"}, "career_not_found"),
     ({"career_name": "Ingeniería Electrónica", "career_id": "06"}, "career_mismatch"),
 ])
-def test_career_errors_do_not_query_mongo(mcp_url, make_token, mongo, args, error):
-    result = _call(mcp_url, make_token(), **args)
+def test_career_errors_do_not_query_mongo(live_server, make_token, mongo, args, error):
+    result = _call(live_server, make_token(), **args)
     assert result.isError and error in result.content[0].text
     mongo.connect.assert_not_called()
 
@@ -157,23 +131,23 @@ def test_career_errors_do_not_query_mongo(mcp_url, make_token, mongo, args, erro
     (10, 10, {"status": "ok", "student_count": 10, "average_grade": 87.54, "average_attendance": 91.25}),
     (10, 9, {"status": "ok", "student_count": 10, "average_grade": None, "average_attendance": 91.25}),
 ])
-def test_summary_privacy(mcp_url, make_token, mongo, count, grade_count, expected):
+def test_summary_privacy(live_server, make_token, mongo, count, grade_count, expected):
     groups = [{
         "student_count": count, "grade_count": grade_count, "attendance_count": count,
         "average_grade": 87.542, "average_attendance": 91.25,
     }] if count else []
     for career_filter in ({"career_id": "01"}, {"career_name": "  INGENIERIA EN SISTEMAS COMPUTACIONALES  "}):
         mongo.collection.aggregate.return_value = nullcontext(iter(groups))
-        result = _data(_call(mcp_url, make_token(), **career_filter, enrollment_year=2025))
+        result = _data(_call(live_server, make_token(), **career_filter, enrollment_year=2025))
         assert result == {"as_of": "2025-12-31", "career_id": "01", "enrollment_year": 2025, **expected}
         pipeline, kwargs = mongo.collection.aggregate.call_args
         assert pipeline[0][0] == {"$match": {"career_id": "01", "enrollment_year": 2025}}
         assert kwargs == {"maxTimeMS": 2000}
 
 
-def test_summary_without_career_filter(mcp_url, make_token, mongo):
+def test_summary_without_career_filter(live_server, make_token, mongo):
     mongo.collection.aggregate.return_value = nullcontext(iter(()))
-    result = _data(_call(mcp_url, make_token(), enrollment_year=2025))
+    result = _data(_call(live_server, make_token(), enrollment_year=2025))
     assert result == {"as_of": "2025-12-31", "career_id": None, "enrollment_year": 2025, "status": "no_data"}
     assert mongo.collection.aggregate.call_args.args[0][0] == {"$match": {"enrollment_year": 2025}}
 
@@ -181,14 +155,14 @@ def test_summary_without_career_filter(mcp_url, make_token, mongo):
 @pytest.mark.parametrize("error, code", [
     (ServerSelectionTimeoutError, "mongo_unavailable"), (OperationFailure, "mongo_query_failed"),
 ])
-def test_mongo_errors(mcp_url, make_token, mongo, error, code):
+def test_mongo_errors(live_server, make_token, mongo, error, code):
     mongo.collection.aggregate.side_effect = error("internal detail")
-    result = _call(mcp_url, make_token())
+    result = _call(live_server, make_token())
     assert result.isError and code in result.content[0].text
     assert "internal detail" not in result.content[0].text
 
 
-def test_chat_queries_career_by_name(mcp_url, make_token, mongo, monkeypatch):
+def test_chat_queries_career_by_name(live_server, make_token, mongo, monkeypatch):
     mongo.collection.aggregate.return_value = nullcontext(iter([{"student_count": 9}]))
     calls = []
 
@@ -214,9 +188,9 @@ def test_chat_queries_career_by_name(mcp_url, make_token, mongo, monkeypatch):
 
     monkeypatch.setattr(chat, "AsyncAnthropic", lambda **_: SimpleNamespace(messages=SimpleNamespace(create=create)))
     monkeypatch.setattr(settings, "anthropic_api_key", "local-test")
-    monkeypatch.setattr(settings, "mcp_internal_url", mcp_url)
+    monkeypatch.setattr(settings, "mcp_internal_url", live_server)
     response = httpx.post(
-        mcp_url.removesuffix("/mcp") + "/chat",
+        live_server.removesuffix("/mcp") + "/chat",
         headers={"Authorization": f"Bearer {make_token()}"},
         json={"messages": [{"role": "user", "content": "¿Cuál fue el promedio de Ingeniería Electrónica, ingreso 2025?"}]},
         trust_env=False,
@@ -235,7 +209,7 @@ def test_chat_queries_career_by_name(mcp_url, make_token, mongo, monkeypatch):
 
 
 @pytest.mark.skipif(os.getenv("DUOBOT_TEST_LOCAL_MONGO") != "1", reason="requiere MongoDB local y el CSV")
-def test_local_mongo_matches_student_csv(mcp_url, make_token, monkeypatch):
+def test_local_mongo_matches_student_csv(live_server, make_token, monkeypatch):
     monkeypatch.setattr(settings, "mongo_url", "mongodb://127.0.0.1:27017/duobot_estudiantes_analytics")
     monkeypatch.setattr(db, "_mongo_client", None)
     with (DATA / "raw" / "estudiantes.csv").open(encoding="utf-8", newline="") as file:
@@ -250,7 +224,7 @@ def test_local_mongo_matches_student_csv(mcp_url, make_token, monkeypatch):
     ]
     try:
         for filters, cohort in cohorts:
-            result = _data(_call(mcp_url, token, **filters))
+            result = _data(_call(live_server, token, **filters))
             assert result["status"] == "ok" and result["student_count"] == len(cohort)
             for metric, field in {"average_grade": "current_average", "average_attendance": "attendance_rate"}.items():
                 assert result[metric] == round(sum(float(row[field]) for row in cohort) / len(cohort), 2)

@@ -1,36 +1,11 @@
 """Pruebas con el servidor REAL (uvicorn en un hilo): herramientas MCP y flujo del chat."""
 import asyncio
-import socket
-import threading
-import time
 from types import SimpleNamespace
 
-import pytest
-import uvicorn
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
 from app.chat import run_chat
-from app.main import app
-
-@pytest.fixture(scope="module")
-def live_server():
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        port = listener.getsockname()[1]
-        server = uvicorn.Server(uvicorn.Config(app, log_level="warning"))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
-        thread.start()
-        try:
-            for _ in range(100):
-                if server.started:
-                    break
-                time.sleep(0.02)
-            assert server.started, "El servidor MCP de pruebas no inició"
-            yield f"http://127.0.0.1:{port}/mcp"
-        finally:
-            server.should_exit = True
-            thread.join(timeout=5)
 
 
 async def _call(url, tool, token=None):
