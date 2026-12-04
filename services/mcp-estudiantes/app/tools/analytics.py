@@ -21,6 +21,7 @@ from starlette.concurrency import run_in_threadpool
 from app.charts import ChartSpec
 from app.db import get_mongo_db
 from app.guards import authenticate, authenticated_user, require_premium
+from app.tool_meta import tool_meta
 
 Indicador = Literal["student_count", "average_grade", "average_attendance", "average_failed_subjects"]
 Agrupacion = Literal["career", "semester", "enrollment_year", "academic_status"]
@@ -212,7 +213,20 @@ def _predict_risk(student_id: int) -> dict:
 
 
 def register(mcp: FastMCP) -> None:
-    @mcp.tool()
+    @mcp.tool(meta=tool_meta(
+        access={
+            "authentication": "jwt",
+            "profile_required": False,
+            "role": None,
+            "plans": None,
+        },
+        errors={
+            "authentication_required": "Falta el JWT o es inválido o vencido.",
+            "invalid_combination": "La combinación de indicador, agrupación y tipo de gráfica no es válida.",
+            "mongo_unavailable": "MongoDB no está disponible.",
+            "mongo_query_failed": "No se pudo agregar el indicador por grupo para la gráfica.",
+        },
+    ))
     async def generate_chart(ctx: Context, indicador: Indicador, agrupacion: Agrupacion, tipo: Tipo) -> dict:
         """Genera una gráfica agregada de datos sintéticos (indicador × agrupación × tipo).
 
@@ -224,7 +238,24 @@ def register(mcp: FastMCP) -> None:
         authenticated_user(ctx)
         return await run_in_threadpool(_query_chart, indicador, agrupacion, tipo)
 
-    @mcp.tool()
+    @mcp.tool(meta=tool_meta(
+        access={
+            "authentication": "jwt",
+            "profile_required": True,
+            "role": None,
+            "plans": ["premium"],
+        },
+        errors={
+            "authentication_required": "Falta el JWT o es inválido o vencido.",
+            "profile_unavailable": "No se pudo comprobar el perfil.",
+            "premium_required": "Se requiere el plan Premium.",
+            "model_unavailable": "El modelo correspondiente falta o es inválido.",
+            "invalid_data": "Las variables académicas son incompletas o inválidas.",
+            "mongo_unavailable": "MongoDB no está disponible.",
+            "mongo_query_failed": "No se pudieron consultar los registros académicos para el agrupamiento.",
+            "data_limit_exceeded": "El análisis admite como máximo 5000 registros.",
+        },
+    ))
     async def run_clustering(ctx: Context, k: K) -> dict:
         """Premium: segmenta estudiantes sintéticos con K-Means; k entero de 2 a 8.
 
@@ -235,7 +266,23 @@ def register(mcp: FastMCP) -> None:
         require_premium(profile)
         return await run_in_threadpool(_run_clustering, k)
 
-    @mcp.tool()
+    @mcp.tool(meta=tool_meta(
+        access={
+            "authentication": "jwt",
+            "profile_required": True,
+            "role": None,
+            "plans": ["premium"],
+        },
+        errors={
+            "authentication_required": "Falta el JWT o es inválido o vencido.",
+            "profile_unavailable": "No se pudo comprobar el perfil.",
+            "premium_required": "Se requiere el plan Premium.",
+            "model_unavailable": "El modelo correspondiente falta o es inválido.",
+            "invalid_data": "Las variables académicas son incompletas o inválidas.",
+            "mongo_unavailable": "MongoDB no está disponible.",
+            "mongo_query_failed": "No se pudo consultar el registro académico del estudiante por ID.",
+        },
+    ))
     async def predict_risk(ctx: Context, student_id: StudentId) -> dict:
         """Premium: puntaje ilustrativo de riesgo de deserción para un ID sintético activo.
 

@@ -21,6 +21,7 @@ COMMON_FILES = (
     "app/career_catalog.py",
     "app/stripe_client.py",
     "app/db.py",
+    "app/tool_meta.py",
     "app/tools/account.py",
     "app/models/base.py",
     "requirements.txt",

@@ -10,16 +10,28 @@ from sqlalchemy import select
 from app.db import SessionLocal
 from app.guards import authenticate
 from app.models import Subscription
+from app.tool_meta import tool_meta
+
+_ACCOUNT_ACCESS = {
+    "authentication": "jwt",
+    "profile_required": True,
+    "role": None,
+    "plans": ["free", "premium"],
+}
+_ACCOUNT_ERRORS = {
+    "authentication_required": "Falta el JWT o es inválido o vencido.",
+    "profile_unavailable": "No se pudo comprobar el perfil.",
+}
 
 
 def register(mcp: FastMCP) -> None:
-    @mcp.tool()
+    @mcp.tool(meta=tool_meta(_ACCOUNT_ACCESS, _ACCOUNT_ERRORS))
     def get_user_profile(ctx: Context) -> dict:
         """Devuelve el perfil del usuario autenticado: correo, rol (user/admin) y plan (free/premium)."""
         p = authenticate(ctx, create_profile=True)
         return {"user_id": p.user_id, "email": p.email, "role": p.role, "plan": p.plan}
 
-    @mcp.tool()
+    @mcp.tool(meta=tool_meta(_ACCOUNT_ACCESS, _ACCOUNT_ERRORS))
     def get_subscription_status(ctx: Context) -> dict:
         """Devuelve el plan del usuario autenticado y el estado de su suscripcion de pago
         (inactive si nunca ha contratado el plan premium)."""
