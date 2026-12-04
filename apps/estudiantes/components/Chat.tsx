@@ -6,6 +6,8 @@ import SplitText from "./SplitText";
 import ThoughtLine from "./ThoughtLine";
 import { API_URL } from "@/lib/config";
 import { requestChat } from "@/lib/chat-request";
+import { parseCharts, parseQuota, quotaExceededMessage, type ChartSpec, type ChatQuota } from "@/lib/chart-spec";
+import ChartView from "./ChartView";
 
 const MAX_QUESTION_LENGTH = 4000;
 const examples = [
@@ -16,7 +18,7 @@ const examples = [
 
 const greeting = "Hola, ¿En qué puedo ayudarte?";
 
-type Msg = { role: "user" | "assistant"; content: string };
+type Msg = { role: "user" | "assistant"; content: string; charts?: ChartSpec[] };
 type Align = "left" | "right" | "center" | undefined;
 type Block =
   | { type: "code"; text: string }
@@ -193,6 +195,7 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quota, setQuota] = useState<ChatQuota | null>(null);
 
   const pending = useRef<AbortController | null>(null);
 
@@ -249,15 +252,19 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
       if (res.status === 401) return onUnauthorized();
       if (!res.ok) {
         if (res.status === 403) throw new Error("Tu cuenta no tiene permiso para esta consulta.");
+        if (res.status === 429 && data.code === "quota_exceeded") {
+          throw new Error(quotaExceededMessage(data.limit));
+        }
         if (res.status === 429) throw new Error("Espera un momento antes de volver a enviar la pregunta.");
         if (res.status >= 500) throw new Error("DuoBot no está disponible en este momento. Inténtalo de nuevo más tarde.");
         throw new Error(typeof data.detail === "string" ? data.detail : "No pudimos obtener una respuesta.");
       }
+      setQuota(parseQuota(data.quota));
       if (typeof data.reply !== "string" || !data.reply.trim()) {
         throw new Error("DuoBot no devolvió una respuesta. Puedes volver a enviar tu pregunta.");
       }
       setConversationId(typeof data.conversation_id === "string" ? data.conversation_id : null);
-      setMessages([...next, { role: "assistant", content: data.reply }]);
+      setMessages([...next, { role: "assistant", content: data.reply, charts: parseCharts(data.charts) }]);
     } catch (err) {
       if (controller.signal.aborted) return;
       setMessages(messages);
@@ -322,7 +329,10 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
               >
                 <p className="campus-message-label">{message.role === "user" ? "Tú" : "DuoBot"}</p>
                 {message.role === "assistant" ? (
-                  <AssistantMessage content={message.content} />
+                  <>
+                    <AssistantMessage content={message.content} />
+                    {message.charts?.map((chart, chartIndex) => <ChartView key={chartIndex} chart={chart} />)}
+                  </>
                 ) : (
                   <div className="campus-message-content"><p>{message.content}</p></div>
                 )}
@@ -340,6 +350,9 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
         {error && <p className="campus-notice campus-notice-error" role="alert">{error}</p>}
       </div>
       <form onSubmit={send} className="campus-composer">
+        <p className="campus-chart-quota" role="status">
+          {quota && `Te quedan ${quota.remaining} de ${quota.limit} mensajes hoy`}
+        </p>
         <PromptBar busy={loading} canSend={Boolean(input.trim())}>
           <label htmlFor="chat-question" className="sr-only">Tu pregunta</label>
           <textarea
