@@ -30,7 +30,7 @@ from app.guards import current_http_profile
 from app.log_redaction import install_secret_filter
 from app.models import Profile
 from app.quota import QuotaExceeded, consume_chat_quota, quota_clock
-from app.tools import account, admin_indicators
+from app.tools import account, admin_analytics, admin_indicators
 
 log = logging.getLogger("duobot.admin")
 
@@ -53,6 +53,7 @@ def ping() -> str:
 
 account.register(mcp)
 admin_indicators.register(mcp)
+admin_analytics.register(mcp)
 
 
 @asynccontextmanager
