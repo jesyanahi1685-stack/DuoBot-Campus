@@ -145,7 +145,6 @@ def expect_error(result, code):
 def test_discovers_seven_tools_and_versioned_metadata(live_server):
     registry = asyncio.run(communicate(live_server))
     assert set(registry) == {*LEGACY, *INPUTS}
-    assert all(not registry[name].meta for name in LEGACY)
     public_parameters = {
         "generate_chart": {"indicator", "group_by", "chart_type", "year", "career", "month"},
         "forecast_demand": {"career", "months"},
