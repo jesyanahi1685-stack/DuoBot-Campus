@@ -3,6 +3,8 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { API_URL } from "@/lib/config";
 import { requestChat } from "@/lib/chat-request";
+import { parseCharts, parseQuota, quotaExceededMessage, type ChartSpec, type ChatQuota } from "@/lib/chart-spec";
+import ChartView from "./ChartView";
 
 const examples = [
   { label: "Matrícula · 2025", question: "¿Cuántos estudiantes estaban matriculados al cierre de 2025?", restricted: true },
@@ -12,7 +14,7 @@ const examples = [
   { label: "Mi suscripción", question: "¿Cuál es mi plan de suscripción actual?", restricted: false },
 ];
 
-type Msg = { role: "user" | "assistant"; content: string };
+type Msg = { role: "user" | "assistant"; content: string; charts?: ChartSpec[] };
 type Align = "left" | "right" | "center" | undefined;
 type Block =
   | { type: "code"; text: string }
@@ -228,6 +230,7 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [quota, setQuota] = useState<ChatQuota | null>(null);
   const [slow, setSlow] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -303,15 +306,19 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
       if (res.status === 401) return onUnauthorized();
       if (!res.ok) {
         if (res.status === 403) throw new Error("Tu cuenta no tiene permiso para esta consulta.");
+        if (res.status === 429 && data.code === "quota_exceeded") {
+          throw new Error(quotaExceededMessage(data.limit));
+        }
         if (res.status === 429) throw new Error("Se alcanzó un límite de solicitudes. Espera antes de volver a enviar.");
         if (res.status >= 500) throw new Error("El servicio no está disponible en este momento. Inténtalo de nuevo más tarde.");
         throw new Error(typeof data.detail === "string" ? data.detail : "No pudimos obtener una respuesta.");
       }
+      setQuota(parseQuota(data.quota));
       if (typeof data.reply !== "string" || !data.reply.trim()) {
         throw new Error("DuoBot no devolvió una respuesta válida. Puedes editar tu pregunta e intentarlo de nuevo.");
       }
       setConversationId(typeof data.conversation_id === "string" ? data.conversation_id : null);
-      setMessages([...next, { role: "assistant", content: data.reply }]);
+      setMessages([...next, { role: "assistant", content: data.reply, charts: parseCharts(data.charts) }]);
     } catch (err) {
       if (controller.signal.aborted) return;
       // Un intento fallido no forma parte del historial enviado al modelo.
@@ -385,7 +392,10 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
               >
                 <p className="campus-message-label">{message.role === "user" ? "Tú" : "DuoBot"}</p>
                 {message.role === "assistant" ? (
-                  <AssistantMessage content={message.content} messageIndex={index} />
+                  <>
+                    <AssistantMessage content={message.content} messageIndex={index} />
+                    {message.charts?.map((chart, chartIndex) => <ChartView key={chartIndex} chart={chart} />)}
+                  </>
                 ) : (
                   <div className="campus-message-content"><p>{message.content}</p></div>
                 )}
@@ -420,6 +430,9 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
         {actionError && <p className="campus-notice campus-notice-error" role="alert">{actionError}</p>}
       </div>
       <form onSubmit={send} className="campus-composer">
+        <p className="campus-chart-quota" role="status">
+          {quota && `Te quedan ${quota.remaining} de ${quota.limit} mensajes hoy`}
+        </p>
         <div className="campus-composer-box">
           <label htmlFor="chat-question" className="sr-only">Tu pregunta</label>
           <textarea
