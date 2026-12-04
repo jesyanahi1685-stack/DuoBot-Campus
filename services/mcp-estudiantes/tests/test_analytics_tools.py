@@ -89,6 +89,53 @@ def fake_students():
     return rows
 
 
+def test_analytics_tool_metadata(live_server):
+    async def list_tools():
+        async with streamablehttp_client(live_server) as (read, write, _):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                return {tool.name: tool for tool in (await session.list_tools()).tools}
+
+    tools = asyncio.run(list_tools())
+    chart_access = {
+        "authentication": "jwt",
+        "profile_required": False,
+        "role": None,
+        "plans": None,
+    }
+    premium_access = {**chart_access, "profile_required": True, "plans": ["premium"]}
+    premium_codes = [
+        "authentication_required",
+        "profile_unavailable",
+        "premium_required",
+        "model_unavailable",
+        "invalid_data",
+        "mongo_unavailable",
+        "mongo_query_failed",
+    ]
+    expected = {
+        "generate_chart": (
+            chart_access,
+            ["authentication_required", "invalid_combination", "mongo_unavailable", "mongo_query_failed"],
+            {"indicador", "agrupacion", "tipo"},
+        ),
+        "run_clustering": (premium_access, [*premium_codes, "data_limit_exceeded"], {"k"}),
+        "predict_risk": (premium_access, premium_codes, {"student_id"}),
+    }
+    for name, (access, codes, parameters) in expected.items():
+        tool = tools[name]
+        meta = tool.model_dump(by_alias=True)["_meta"]
+        assert json.loads(json.dumps(meta)) == meta
+        duobot = meta["duobot"]
+        assert duobot["version"] == 1
+        assert duobot["access"] == access
+        assert [error["code"] for error in duobot["errors"]] == codes
+        assert tool.inputSchema["type"] == "object"
+        assert set(tool.inputSchema["properties"]) == parameters
+        assert set(tool.inputSchema["required"]) == parameters
+        assert tool.inputSchema["additionalProperties"] is False
+
+
 # === generate_chart (gratuito y premium) ===
 def test_generate_chart_valid(live_server, user, mongo):
     mongo.aggregate.return_value = nullcontext(iter([

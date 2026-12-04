@@ -30,6 +30,7 @@ from app.guards import current_http_profile
 from app.log_redaction import install_secret_filter
 from app.models import Profile
 from app.quota import QuotaExceeded, consume_chat_quota, quota_clock
+from app.tool_meta import tool_meta
 from app.tools import account, analytics, dataset_summary
 
 log = logging.getLogger("duobot.estudiantes")
@@ -45,7 +46,15 @@ mcp = FastMCP(
 )
 
 
-@mcp.tool()
+@mcp.tool(meta=tool_meta(
+    access={
+        "authentication": "none",
+        "profile_required": False,
+        "role": None,
+        "plans": None,
+    },
+    errors={},
+))
 def ping() -> str:
     """Herramienta de prueba: confirma que el servidor MCP responde."""
     return "pong desde DuoBot Campus - Estudiantes"
