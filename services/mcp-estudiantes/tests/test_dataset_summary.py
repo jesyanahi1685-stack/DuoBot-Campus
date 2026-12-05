@@ -17,9 +17,10 @@ from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from pymongo.errors import OperationFailure, ServerSelectionTimeoutError
 
-from app import chat, db
+from app import chat, db, guards
 from app.career_catalog import CareerId, resolve_career_id
 from app.config import settings
+from app.models import Profile
 from app.tools import dataset_summary
 
 
@@ -34,7 +35,7 @@ async def _mcp(url, token, tool=None, args=None):
         async with ClientSession(read, write) as session:
             await session.initialize()
             if tool is None:
-                return {t.name: t.inputSchema for t in (await session.list_tools()).tools}
+                return {t.name: t for t in (await session.list_tools()).tools}
             return await session.call_tool(tool, args or {})
 
 
@@ -76,8 +77,26 @@ def mongo(monkeypatch):
 def test_discovery_and_catalog(live_server):
     tools = asyncio.run(_mcp(live_server, None))
     assert {"ping", TOOL} <= tools.keys()
-    assert tools[TOOL]["additionalProperties"] is False
-    properties = tools[TOOL]["properties"]
+    tool = tools[TOOL]
+    metadata = tool.model_dump(by_alias=True)["_meta"]["duobot"]
+    assert metadata["version"] == 1
+    assert metadata["access"] == {
+        "authentication": "jwt",
+        "profile_required": False,
+        "role": None,
+        "plans": None,
+    }
+    assert [(error["code"], error["description"]) for error in metadata["errors"]] == [
+        ("authentication_required", "Falta el JWT o es inválido o vencido."),
+        ("career_not_found", "El nombre indicado no coincide con una carrera oficial."),
+        ("career_mismatch", "El nombre y el código corresponden a carreras distintas."),
+        ("mongo_unavailable", "MongoDB no está disponible."),
+        ("mongo_query_failed", "No se pudo consultar el resumen."),
+    ]
+    schema = tool.inputSchema
+    assert schema["additionalProperties"] is False
+    assert not schema.get("required")
+    properties = schema["properties"]
     assert set(properties) == {"career_id", "enrollment_year", "career_name"}
     assert not asyncio.run(_mcp(live_server, None, "ping")).isError
     catalog = json.loads((DATA / "seed" / "shared" / "carreras.json").read_text(encoding="utf-8"))
@@ -99,6 +118,23 @@ def test_requires_authentication(live_server, make_token, mongo, kind):
     result = _call(live_server, tokens[kind], career_name="Ingeniería Ambiental")
     assert result.isError and "authentication_required" in result.content[0].text
     mongo.connect.assert_not_called()
+
+
+def test_valid_jwt_does_not_require_a_profile(live_server, make_token, mongo, monkeypatch):
+    user_id = "dataset-summary-without-profile"
+    with db.SessionLocal() as session:
+        assert session.get(Profile, user_id) is None
+    profile_session = Mock(side_effect=AssertionError("El resumen no debe abrir una sesión SQL."))
+    monkeypatch.setattr(guards, "SessionLocal", profile_session)
+    mongo.collection.aggregate.return_value = nullcontext(iter(()))
+
+    result = _data(_call(live_server, make_token(sub=user_id)))
+
+    assert result["status"] == "no_data"
+    mongo.connect.assert_called_once_with()
+    profile_session.assert_not_called()
+    with db.SessionLocal() as session:
+        assert session.get(Profile, user_id) is None
 
 
 @pytest.mark.parametrize("args", [

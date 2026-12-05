@@ -9,9 +9,11 @@ from pydantic import Field
 from pymongo.errors import ConfigurationError, ConnectionFailure, PyMongoError
 from starlette.concurrency import run_in_threadpool
 
+from app.auth import AUTHENTICATION_CODE
 from app.career_catalog import CareerId, CareerName, resolve_career_id
 from app.db import get_mongo_db
 from app.guards import authenticated_user
+from app.tool_meta import tool_meta
 
 
 EnrollmentYear = Annotated[int, Field(strict=True, ge=2014, le=2025)]
@@ -62,7 +64,21 @@ def _query_summary(career_id: CareerId | None, enrollment_year: int | None) -> d
 
 
 def register(mcp: FastMCP) -> None:
-    @mcp.tool()
+    @mcp.tool(meta=tool_meta(
+        access={
+            "authentication": "jwt",
+            "profile_required": False,
+            "role": None,
+            "plans": None,
+        },
+        errors={
+            AUTHENTICATION_CODE: "Falta el JWT o es inválido o vencido.",
+            "career_not_found": "El nombre indicado no coincide con una carrera oficial.",
+            "career_mismatch": "El nombre y el código corresponden a carreras distintas.",
+            "mongo_unavailable": "MongoDB no está disponible.",
+            "mongo_query_failed": "No se pudo consultar el resumen.",
+        },
+    ))
     async def query_dataset_summary(
         ctx: Context,
         career_id: CareerId | None = None,

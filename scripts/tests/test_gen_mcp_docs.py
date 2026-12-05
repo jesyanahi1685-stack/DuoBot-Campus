@@ -63,8 +63,8 @@ def test_discovers_seven_registered_tools_per_service():
     actual = {service: {tool.name for tool in tools} for service, tools in catalog.items()}
     assert actual == EXPECTED_TOOLS
     valid, pending = generator.inspect_metadata(catalog)
-    assert {("mcp-admin", name) for name in ("generate_chart", "forecast_demand", "detect_anomalies")} <= valid.keys()
-    assert len(valid) + len(pending) == 14
+    assert not pending
+    assert len(valid) == 14
     admin_chart = next(tool for tool in catalog["mcp-admin"] if tool.name == "generate_chart")
     student_chart = next(tool for tool in catalog["mcp-estudiantes"] if tool.name == "generate_chart")
     assert "indicator" in admin_chart.inputSchema["properties"]

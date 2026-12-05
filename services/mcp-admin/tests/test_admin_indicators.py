@@ -19,8 +19,9 @@ import uvicorn
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 from pymongo.errors import OperationFailure, ServerSelectionTimeoutError
+from sqlalchemy.exc import OperationalError
 
-from app import chat, db
+from app import chat, db, guards
 from app.career_catalog import CareerId, resolve_career_id
 from app.config import settings
 from app.models import Profile
@@ -60,7 +61,7 @@ async def _mcp(url, token, tool=None, args=None):
         async with ClientSession(read, write) as session:
             await session.initialize()
             if tool is None:
-                return {t.name: t.inputSchema for t in (await session.list_tools()).tools}
+                return {t.name: t for t in (await session.list_tools()).tools}
             return await session.call_tool(tool, args or {})
 
 
@@ -78,6 +79,8 @@ def profiles():
     with db.SessionLocal() as session:
         session.add_all([
             Profile(user_id="indicators-admin", email="indicators-admin@test.local", role="admin", plan="free"),
+            Profile(user_id="indicators-admin-premium", email="indicators-admin-premium@test.local",
+                    role="admin", plan="premium"),
             Profile(user_id="indicators-user", email="indicators-user@test.local", role="user", plan="premium"),
         ])
         session.commit()
@@ -118,8 +121,28 @@ def mongo(monkeypatch):
 def test_discovery_and_catalog(mcp_url):
     tools = asyncio.run(_mcp(mcp_url, None))
     assert {"ping", "get_user_profile", "get_subscription_status", TOOL} <= tools.keys()
-    assert tools[TOOL]["additionalProperties"] is False
-    properties = tools[TOOL]["properties"]
+    tool = tools[TOOL]
+    metadata = tool.model_dump(by_alias=True)["_meta"]["duobot"]
+    assert metadata["version"] == 1
+    assert metadata["access"] == {
+        "authentication": "jwt",
+        "profile_required": True,
+        "role": "admin",
+        "plans": ["free", "premium"],
+    }
+    assert [(error["code"], error["description"]) for error in metadata["errors"]] == [
+        ("authentication_required", "Falta el JWT o es inválido o vencido."),
+        ("permission_denied", "El perfil no existe o carece del rol requerido."),
+        ("profile_unavailable", "No se pudo comprobar el perfil."),
+        ("career_not_found", "El nombre indicado no coincide con una carrera oficial."),
+        ("career_mismatch", "El nombre y el código corresponden a carreras distintas."),
+        ("mongo_unavailable", "MongoDB no está disponible."),
+        ("mongo_query_failed", "No se pudieron consultar los indicadores."),
+    ]
+    schema = tool.inputSchema
+    assert schema["additionalProperties"] is False
+    assert schema["required"] == ["year"]
+    properties = schema["properties"]
     assert set(properties) == {"year", "month", "career_id", "career_name"}
     catalog = json.loads((DATA / "seed" / "shared" / "carreras.json").read_text(encoding="utf-8"))
     assert {career["career_id"] for career in catalog} == set(get_args(CareerId))
@@ -144,6 +167,23 @@ def test_requires_admin_and_never_creates_a_profile(mcp_url, make_token, profile
     with db.SessionLocal() as session:
         assert session.get(Profile, "indicators-no-profile") is None
         assert session.get(Profile, "indicators-user").role == "user"
+
+
+def test_profile_unavailable(mcp_url, admin_token, mongo, monkeypatch):
+    session = Mock(side_effect=OperationalError(None, None, Exception("detalle interno")))
+    monkeypatch.setattr(guards, "SessionLocal", session)
+    result = _call(mcp_url, admin_token, year=2025)
+    assert result.isError and "profile_unavailable:" in result.content[0].text
+    assert "detalle interno" not in result.content[0].text
+    session.assert_called_once_with()
+    mongo.connect.assert_not_called()
+
+
+@pytest.mark.parametrize("user", ["indicators-admin", "indicators-admin-premium"], ids=["free", "premium"])
+def test_admin_access_for_both_plans(mcp_url, make_token, profiles, mongo, user):
+    result = _data(_call(mcp_url, make_token(sub=user), year=2025, month=3, career_id="01"))
+    assert result["status"] == "ok"
+    mongo.connect.assert_called_once_with()
 
 
 @pytest.mark.parametrize("args", [
