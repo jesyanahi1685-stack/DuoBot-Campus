@@ -202,6 +202,7 @@ def test_chat_queries_career_by_name(live_server, make_token, mongo, monkeypatch
         "reply": "La cohorte es demasiado pequeña para mostrar sus estadísticas.",
         "charts": [],
         "tools_used": [TOOL],
+        "premium_required": False,
         "quota": {"limit": 15, "used": 1, "remaining": 14},
     }
     assert len(calls) == 2
