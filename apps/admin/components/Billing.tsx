@@ -34,6 +34,7 @@ export default function Billing({ token, plan, notice }: Props) {
         <div><strong>Tu suscripción de Administrativo</strong><p>{premium ? "Administra tu suscripción activa." : "El plan no modifica los permisos de tu rol."}</p></div>
       </div>
       <button
+        id="a3-billing-action"
         type="button"
         onClick={() => go(premium ? "portal" : "checkout")}
         disabled={loading}

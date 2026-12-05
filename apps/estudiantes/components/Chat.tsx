@@ -6,8 +6,11 @@ import SplitText from "./SplitText";
 import ThoughtLine from "./ThoughtLine";
 import { API_URL } from "@/lib/config";
 import { requestChat } from "@/lib/chat-request";
-import { parseCharts, parseQuota, quotaExceededMessage, type ChartSpec, type ChatQuota } from "@/lib/chart-spec";
+import { parseCharts, parseQuota, quotaExceededMessage, type ChartSpec } from "@/lib/chart-spec";
 import ChartView from "./ChartView";
+import HistoryPanel from "./HistoryPanel";
+import { getHistory, parseConversation, quotaFromError, requiresPremium, type QuotaDisplay } from "@/lib/history";
+import { createPortal } from "react-dom";
 
 const MAX_QUESTION_LENGTH = 4000;
 const examples = [
@@ -189,13 +192,18 @@ function AssistantMessage({ content }: { content: string }) {
   );
 }
 
-export default function Chat({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
+export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistorySelected }: { token: string; onUnauthorized: () => void; plan?: string; onUpgrade: () => void; onHistorySelected: () => void }) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [quota, setQuota] = useState<ChatQuota | null>(null);
+  const [quota, setQuota] = useState<QuotaDisplay | null>(null);
+  const [premiumNeeded, setPremiumNeeded] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historySlot, setHistorySlot] = useState<HTMLElement | null>(null);
+  useEffect(() => { setHistorySlot(document.getElementById("a3-history-slot")); }, []);
 
   const pending = useRef<AbortController | null>(null);
 
@@ -220,15 +228,45 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
   const nearLimit = input.length >= MAX_QUESTION_LENGTH - 200;
 
   function newConversation() {
-    pending.current?.abort();
-    pending.current = null;
+    if (pending.current) return;
     setLoading(false);
     setConversationId(null);
+    setPremiumNeeded(false);
     setMessages([]);
     setInput("");
     setError(null);
     followConversation.current = true;
     composer.current?.focus();
+  }
+
+  async function openConversation(id: string) {
+    if (pending.current || id === conversationId) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setHistoryLoading(true);
+    setError(null);
+    try {
+      const result = await getHistory(API_URL, token, controller.signal, id);
+      if (controller.signal.aborted) return;
+      if (result.unauthorized) return onUnauthorized();
+      const restored = parseConversation(result.data, id, parseCharts);
+      setMessages(restored);
+      setConversationId(id);
+      setInput("");
+      setPremiumNeeded(false);
+      followConversation.current = true;
+      onHistorySelected();
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        setError(err instanceof Error ? err.message : "No se pudo abrir la conversación.");
+        onHistorySelected();
+      }
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        if (!controller.signal.aborted) setHistoryLoading(false);
+      }
+    }
   }
 
   async function send(e: React.FormEvent) {
@@ -243,30 +281,41 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     setMessages(next);
     setInput("");
     setError(null);
+    setPremiumNeeded(false);
     setLoading(true);
     try {
       const { response: res, data } = await requestChat(
-        `${API_URL}/chat`, token, text, conversationId, controller.signal, () => setConversationId(null),
+        `${API_URL}/chat`, token, text, conversationId, controller.signal, () => { setConversationId(null); setHistoryRevision(n => n + 1); },
       );
       if (controller.signal.aborted) return;
       if (res.status === 401) return onUnauthorized();
       if (!res.ok) {
+        setQuota(quotaFromError(data));
+        if (requiresPremium(data)) {
+          setPremiumNeeded(true);
+          throw new Error("Esta consulta requiere el plan Premium.");
+        }
         if (res.status === 403) throw new Error("Tu cuenta no tiene permiso para esta consulta.");
         if (res.status === 429 && data.code === "quota_exceeded") {
-          throw new Error(quotaExceededMessage(data.limit));
+          throw new Error(plan === "premium" ? "Alcanzaste tu límite diario. Se restablece a medianoche (hora de Monterrey)." : quotaExceededMessage(data.limit));
         }
         if (res.status === 429) throw new Error("Espera un momento antes de volver a enviar la pregunta.");
         if (res.status >= 500) throw new Error("DuoBot no está disponible en este momento. Inténtalo de nuevo más tarde.");
         throw new Error(typeof data.detail === "string" ? data.detail : "No pudimos obtener una respuesta.");
       }
       setQuota(parseQuota(data.quota));
-      if (typeof data.reply !== "string" || !data.reply.trim()) {
+      const charts = parseCharts(data.charts);
+      const needsPremium = requiresPremium(data);
+      setPremiumNeeded(needsPremium);
+      if (typeof data.reply !== "string" || (!data.reply.trim() && !charts.length && !needsPremium)) {
         throw new Error("DuoBot no devolvió una respuesta. Puedes volver a enviar tu pregunta.");
       }
       setConversationId(typeof data.conversation_id === "string" ? data.conversation_id : null);
-      setMessages([...next, { role: "assistant", content: data.reply, charts: parseCharts(data.charts) }]);
+      setMessages([...next, { role: "assistant", content: data.reply, charts }]);
+      setHistoryRevision(n => n + 1);
     } catch (err) {
       if (controller.signal.aborted) return;
+      if (err instanceof TypeError) setQuota(null);
       setMessages(messages);
       setInput(draft);
       composer.current?.focus();
@@ -279,7 +328,11 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     }
   }
 
+  const busy = loading || historyLoading;
+  const history = <HistoryPanel token={token} active={conversationId} revision={historyRevision} busy={busy} onSelect={openConversation} onNew={() => { newConversation(); onHistorySelected(); }} onUnauthorized={onUnauthorized} />;
   return (
+    <>
+      {historySlot && createPortal(history, historySlot)}
     <section className="campus-thread" aria-labelledby="chat-title">
       {messages.length === 0 ? (
         <div className="campus-thread-log">
@@ -291,6 +344,7 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
                   key={example}
                   type="button"
                   className="campus-button campus-suggestion"
+                  disabled={busy}
                   onClick={() => {
                     setInput(example);
                     composer.current?.focus();
@@ -306,7 +360,7 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
         <>
           <h1 id="chat-title" className="sr-only">{greeting}</h1>
           <div className="flex justify-end">
-            <button type="button" className="campus-button campus-button-secondary" onClick={newConversation}>
+            <button type="button" className="campus-button campus-button-secondary" onClick={newConversation} disabled={busy}>
               Nueva conversación
             </button>
           </div>
@@ -347,13 +401,18 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
             <ThoughtLine />
           )}
         </div>
+        {historyLoading && <p role="status" className="campus-subtle">Abriendo conversación…</p>}
         {error && <p className="campus-notice campus-notice-error" role="alert">{error}</p>}
+        {premiumNeeded && <div className="a3-premium-notice campus-notice campus-notice-warning" role="status">
+          <span>Una herramienta de esta consulta requiere Premium.</span>
+          {plan === "free" && <button type="button" className="campus-button campus-button-secondary" onClick={onUpgrade}>Mejorar a Premium</button>}
+        </div>}
       </div>
       <form onSubmit={send} className="campus-composer">
         <p className="campus-chart-quota" role="status">
-          {quota && `Te quedan ${quota.remaining} de ${quota.limit} mensajes hoy`}
+          {quota ? `Te quedan ${quota.remaining} de ${quota.limit} mensajes hoy` : "Cuota diaria: se mostrará después de una consulta."}
         </p>
-        <PromptBar busy={loading} canSend={Boolean(input.trim())}>
+        <PromptBar busy={busy} canSend={Boolean(input.trim())}>
           <label htmlFor="chat-question" className="sr-only">Tu pregunta</label>
           <textarea
             ref={composer}
@@ -367,7 +426,7 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
                 event.currentTarget.form?.requestSubmit();
               }
             }}
-            readOnly={loading}
+            readOnly={busy}
             aria-describedby={nearLimit ? "chat-question-length" : undefined}
             maxLength={MAX_QUESTION_LENGTH}
             placeholder="Escribe tu consulta…"
@@ -381,5 +440,6 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
         )}
       </form>
     </section>
+    </>
   );
 }

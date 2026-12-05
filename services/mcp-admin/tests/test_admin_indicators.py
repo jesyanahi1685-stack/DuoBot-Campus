@@ -305,6 +305,7 @@ def test_chat_queries_career_by_name(mcp_url, admin_token, mongo, monkeypatch):
         "reply": "231300 MXN de presupuesto y 335385 MXN de gasto",
         "charts": [],
         "tools_used": [TOOL],
+        "premium_required": False,
         "quota": {"limit": 15, "used": 1, "remaining": 14},
     }
     assert len(calls) == 2

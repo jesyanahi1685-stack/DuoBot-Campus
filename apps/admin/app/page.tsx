@@ -128,7 +128,7 @@ export default function Home() {
           </div>
         ) : (
           <div className="campus-workspace">
-            <Chat key={session.user.id} token={session.access_token} onUnauthorized={expiredSession} />
+            <Chat key={session.user.id} token={session.access_token} onUnauthorized={expiredSession} plan={me?.plan} onUpgrade={() => document.getElementById("a3-billing-action")?.focus()} />
             {me ? <Billing token={session.access_token} plan={me.plan} notice={notice} /> : (
               <div className="campus-plan"><p role="status">Perfil y plan aún sin confirmar. Si persiste, comprueba la conexión y recarga.</p></div>
             )}
