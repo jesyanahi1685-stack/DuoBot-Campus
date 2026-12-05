@@ -30,6 +30,13 @@ jobs:
       - run: python -m pytest
       - run: python -m alembic upgrade head
       - run: python -m alembic check
+      - name: Catálogo MCP
+        if: ${{ matrix.project == 'admin' }}
+        working-directory: .
+        run: |
+          python scripts/gen_mcp_docs.py --list-pending
+          python -m pytest -q scripts/tests/test_gen_mcp_docs.py
+          python scripts/gen_mcp_docs.py --check
       - name: Auditoría Python (pip-audit)
         continue-on-error: true
         run: |
