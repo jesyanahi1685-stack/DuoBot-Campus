@@ -170,8 +170,8 @@ export default function Home() {
             </StaggeredMenu>
             <div
               className="campus-conversation"
-              onFocus={() => {
-                if (menuOpen && window.matchMedia("(max-width: 800px)").matches) setMenuOpen(false);
+              onFocus={(event) => {
+                if (event.currentTarget.contains(event.target) && menuOpen && window.matchMedia("(max-width: 800px)").matches) setMenuOpen(false);
               }}
             >
               {notice && (
@@ -179,7 +179,7 @@ export default function Home() {
                   <p className={`campus-notice campus-notice-${notice.tone}`} role="status">{notice.text}</p>
                 </div>
               )}
-              <Chat key={session.user.id} token={session.access_token} onUnauthorized={handleExpiredSession} />
+              <Chat key={session.user.id} token={session.access_token} onUnauthorized={handleExpiredSession} plan={me?.plan} onUpgrade={() => setMenuOpen(true)} onHistorySelected={closeMenu} />
             </div>
             {showPremiumToast && <SwipeToast title="Tu plan Premium está activo." duration={30_000} />}
           </div>

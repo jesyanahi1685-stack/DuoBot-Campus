@@ -44,7 +44,7 @@ export default function StaggeredMenu({ children, account, open, onClose }: Prop
         <aside id="campus-chat-menu" className="campus-menu-panel" aria-label="Menú del chat">
           <section className="campus-menu-section campus-menu-history" aria-labelledby="campus-history-title">
             <h2 id="campus-history-title">Conversaciones</h2>
-            <p>El historial todavía no está disponible.</p>
+            <div id="a3-history-slot" />
           </section>
           <div className="campus-menu-section campus-menu-footer">
             {account}

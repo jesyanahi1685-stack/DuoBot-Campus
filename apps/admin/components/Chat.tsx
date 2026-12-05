@@ -3,8 +3,10 @@
 import { Fragment, useEffect, useRef, useState } from "react";
 import { API_URL } from "@/lib/config";
 import { requestChat } from "@/lib/chat-request";
-import { parseCharts, parseQuota, quotaExceededMessage, type ChartSpec, type ChatQuota } from "@/lib/chart-spec";
+import { parseCharts, parseQuota, quotaExceededMessage, type ChartSpec } from "@/lib/chart-spec";
 import ChartView from "./ChartView";
+import HistoryPanel from "./HistoryPanel";
+import { getHistory, parseConversation, quotaFromError, requiresPremium, type QuotaDisplay } from "@/lib/history";
 
 const examples = [
   { label: "Matrícula · 2025", question: "¿Cuántos estudiantes estaban matriculados al cierre de 2025?", restricted: true },
@@ -224,13 +226,17 @@ function AssistantMessage({ content, messageIndex }: { content: string; messageI
   );
 }
 
-export default function Chat({ token, onUnauthorized }: { token: string; onUnauthorized: () => void }) {
+export default function Chat({ token, onUnauthorized, plan, onUpgrade }: { token: string; onUnauthorized: () => void; plan?: string; onUpgrade: () => void }) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [quota, setQuota] = useState<ChatQuota | null>(null);
+  const [quota, setQuota] = useState<QuotaDisplay | null>(null);
+  const [premiumNeeded, setPremiumNeeded] = useState(false);
+  const [historyRevision, setHistoryRevision] = useState(0);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [slow, setSlow] = useState(false);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -272,10 +278,10 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
   }
 
   function newConversation() {
-    pending.current?.abort();
-    pending.current = null;
+    if (pending.current) return;
     setLoading(false);
     setConversationId(null);
+    setPremiumNeeded(false);
     setMessages([]);
     setInput("");
     setError(null);
@@ -283,6 +289,35 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     setCopiedIndex(null);
     followConversation.current = true;
     composer.current?.focus();
+  }
+
+  async function openConversation(id: string) {
+    if (pending.current || id === conversationId) return;
+    const controller = new AbortController();
+    pending.current = controller;
+    setHistoryLoading(true);
+    setError(null);
+    try {
+      const result = await getHistory(API_URL, token, controller.signal, id);
+      if (controller.signal.aborted) return;
+      if (result.unauthorized) return onUnauthorized();
+      const restored = parseConversation(result.data, id, parseCharts);
+      setMessages(restored);
+      setConversationId(id);
+      setInput("");
+      setPremiumNeeded(false);
+      followConversation.current = true;
+      setHistoryOpen(false);
+      setCopiedIndex(null);
+      setActionError(null);
+    } catch (err) {
+      if (!controller.signal.aborted) setError(err instanceof Error ? err.message : "No se pudo abrir la conversación.");
+    } finally {
+      if (pending.current === controller) {
+        pending.current = null;
+        if (!controller.signal.aborted) setHistoryLoading(false);
+      }
+    }
   }
 
   async function send(e: React.FormEvent) {
@@ -296,31 +331,42 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     setMessages(next);
     setInput("");
     setError(null);
+    setPremiumNeeded(false);
     setSlow(false);
     setLoading(true);
     try {
       const { response: res, data } = await requestChat(
-        `${API_URL}/chat`, token, text, conversationId, controller.signal, () => setConversationId(null),
+        `${API_URL}/chat`, token, text, conversationId, controller.signal, () => { setConversationId(null); setHistoryRevision(n => n + 1); },
       );
       if (controller.signal.aborted) return;
       if (res.status === 401) return onUnauthorized();
       if (!res.ok) {
+        setQuota(quotaFromError(data));
+        if (requiresPremium(data)) {
+          setPremiumNeeded(true);
+          throw new Error("Esta consulta requiere el plan Premium.");
+        }
         if (res.status === 403) throw new Error("Tu cuenta no tiene permiso para esta consulta.");
         if (res.status === 429 && data.code === "quota_exceeded") {
-          throw new Error(quotaExceededMessage(data.limit));
+          throw new Error(plan === "premium" ? "Alcanzaste tu límite diario. Se restablece a medianoche (hora de Monterrey)." : quotaExceededMessage(data.limit));
         }
         if (res.status === 429) throw new Error("Se alcanzó un límite de solicitudes. Espera antes de volver a enviar.");
         if (res.status >= 500) throw new Error("El servicio no está disponible en este momento. Inténtalo de nuevo más tarde.");
         throw new Error(typeof data.detail === "string" ? data.detail : "No pudimos obtener una respuesta.");
       }
       setQuota(parseQuota(data.quota));
-      if (typeof data.reply !== "string" || !data.reply.trim()) {
+      const charts = parseCharts(data.charts);
+      const needsPremium = requiresPremium(data);
+      setPremiumNeeded(needsPremium);
+      if (typeof data.reply !== "string" || (!data.reply.trim() && !charts.length && !needsPremium)) {
         throw new Error("DuoBot no devolvió una respuesta válida. Puedes editar tu pregunta e intentarlo de nuevo.");
       }
       setConversationId(typeof data.conversation_id === "string" ? data.conversation_id : null);
-      setMessages([...next, { role: "assistant", content: data.reply, charts: parseCharts(data.charts) }]);
+      setMessages([...next, { role: "assistant", content: data.reply, charts }]);
+      setHistoryRevision(n => n + 1);
     } catch (err) {
       if (controller.signal.aborted) return;
+      if (err instanceof TypeError) setQuota(null);
       // Un intento fallido no forma parte del historial enviado al modelo.
       setMessages(messages);
       setInput(text);
@@ -333,14 +379,21 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
     }
   }
 
+  const busy = loading || historyLoading;
+  const history = <HistoryPanel token={token} active={conversationId} revision={historyRevision} busy={busy} onSelect={openConversation} onNew={() => { newConversation(); setHistoryOpen(false); }} onUnauthorized={onUnauthorized} />;
   return (
+    <div className="a3-chat-layout">
+      <aside className="a3-history-side" data-open={historyOpen} aria-label="Conversaciones">
+        <button className="campus-button campus-button-secondary a3-history-toggle" type="button" aria-expanded={historyOpen} aria-controls="a3-admin-history" onClick={() => setHistoryOpen(v => !v)}>Historial de conversaciones</button>
+        <div id="a3-admin-history" className="a3-history-body"><h2>Conversaciones</h2>{history}</div>
+      </aside>
     <section className="campus-thread" aria-labelledby="chat-title">
       <div className="admin-thread-heading">
         <div><span className="admin-eyebrow">Área de gestión</span><h1 id="chat-title">Consulta administrativa</h1></div>
         <div className="admin-thread-tools">
           <span className="admin-thread-tag">DuoBot · Asistente IA</span>
           {messages.length > 0 && (
-            <button type="button" className="campus-button campus-button-secondary admin-new-chat" onClick={newConversation}>
+            <button type="button" className="campus-button campus-button-secondary admin-new-chat" onClick={newConversation} disabled={busy}>
               Nueva conversación
             </button>
           )}
@@ -358,6 +411,7 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
                   key={example.label}
                   type="button"
                   className="campus-button campus-button-secondary admin-suggestion"
+                  disabled={busy}
                   onClick={() => {
                     setInput(example.question);
                     composer.current?.focus();
@@ -426,12 +480,17 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
             <p>{slow ? "El servidor puede estar iniciándose por inactividad. La consulta sigue pendiente; no es necesario volver a enviarla." : "Espera mientras el asistente procesa tu consulta."}</p>
           </div></div>
         )}</div>
+        {historyLoading && <p role="status" className="campus-subtle">Abriendo conversación…</p>}
         {error && <p className="campus-notice campus-notice-error" role="alert">{error}</p>}
+        {premiumNeeded && <div className="a3-premium-notice campus-notice campus-notice-warning" role="status">
+          <span>Una herramienta de esta consulta requiere Premium. El plan no sustituye el rol administrador.</span>
+          {plan === "free" && <button type="button" className="campus-button campus-button-secondary" onClick={onUpgrade}>Mejorar a Premium</button>}
+        </div>}
         {actionError && <p className="campus-notice campus-notice-error" role="alert">{actionError}</p>}
       </div>
       <form onSubmit={send} className="campus-composer">
         <p className="campus-chart-quota" role="status">
-          {quota && `Te quedan ${quota.remaining} de ${quota.limit} mensajes hoy`}
+          {quota ? `Te quedan ${quota.remaining} de ${quota.limit} mensajes hoy` : "Cuota diaria: se mostrará después de una consulta."}
         </p>
         <div className="campus-composer-box">
           <label htmlFor="chat-question" className="sr-only">Tu pregunta</label>
@@ -448,14 +507,14 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
               }
             }}
             maxLength={4000}
-            readOnly={loading}
+            readOnly={busy}
             aria-describedby="chat-help"
             placeholder="Escribe una consulta sobre el campus…"
             className="campus-composer-input"
           />
           <button
             type="submit"
-            disabled={loading || !input.trim()}
+            disabled={busy || !input.trim()}
             className="campus-button campus-send"
             aria-label={loading ? "Enviando" : "Enviar"}
             title="Enviar"
@@ -468,5 +527,6 @@ export default function Chat({ token, onUnauthorized }: { token: string; onUnaut
         <p id="chat-help" className="admin-composer-help"><span>Enter para enviar · Mayús + Enter para nueva línea</span><span>{input.length}/4000</span></p>
       </form>
     </section>
+    </div>
   );
 }

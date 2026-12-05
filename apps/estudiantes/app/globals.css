@@ -488,3 +488,18 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .campus-shell, .campus-shell * { scroll-behavior: auto; animation: none; transition: none; }
 }
+
+/* Avance 3: historial privado y avisos de acceso (sin cambiar el diseño base). */
+.a3-history { min-width: 0; display: grid; gap: 10px; align-content: start; }
+.a3-history-actions { display: flex; align-items: stretch; gap: 6px; }
+.a3-history-actions > button:first-child { flex: 1; min-width: 0; white-space: normal; }
+.a3-history p { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+.a3-history-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; max-height: 48dvh; overflow-y: auto; }
+.a3-history-item { display: grid; gap: 4px; width: 100%; text-align: start; padding: 10px 12px; border: 1px solid transparent; border-radius: 8px; overflow-wrap: anywhere; }
+.a3-history-item span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.a3-history-item small { color: var(--muted); font-size: .75rem; }
+.a3-history-item:hover:not(:disabled), .a3-history-item[aria-current="true"] { background: var(--raised); border-color: var(--control); }
+.a3-history-item[aria-current="true"] { border-inline-start: 3px solid var(--action); }
+.a3-history-item:focus-visible { outline: 2px solid var(--action); outline-offset: -2px; }
+.a3-history-item:disabled:not([aria-current="true"]) { opacity: .6; }
+.a3-premium-notice { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }

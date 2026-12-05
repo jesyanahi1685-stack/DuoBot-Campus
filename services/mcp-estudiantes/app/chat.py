@@ -7,6 +7,7 @@ se las ofrece a Claude y ejecuta las que Claude pida (call_tool).
 import json
 import logging
 import os
+import re
 from typing import Literal, Self
 from uuid import UUID
 
@@ -32,6 +33,7 @@ class ChatResult(BaseModel):
     reply: str
     charts: list[ChartSpec]
     tools_used: list[str]
+    premium_required: bool = False
 
 
 class ChatResponse(ChatResult):
@@ -97,9 +99,20 @@ def _assistant_blocks(content) -> list[dict]:
     return blocks
 
 
+def _premium_tool_error(result) -> bool:
+    """Only an actual MCP denial can trigger the upgrade prompt, never model text."""
+    if not result.isError:
+        return False
+    return any(
+        block.type == "text" and re.match(r"^(?:Error executing tool [^:\n]+: )?premium_required:", block.text.strip())
+        for block in result.content
+    )
+
+
 async def run_chat(messages: list[dict], authorization: str, llm=None, url: str | None = None) -> ChatResult:
     charts: list[ChartSpec] = []
     tools_used: dict[str, None] = {}
+    premium_required = False
     llm = llm or AsyncAnthropic(api_key=settings.anthropic_api_key)
     async with streamablehttp_client(url or default_mcp_url(), headers={"Authorization": authorization}) as (
         read,
@@ -126,6 +139,7 @@ async def run_chat(messages: list[dict], authorization: str, llm=None, url: str 
                         reply="".join(b.text for b in resp.content if b.type == "text"),
                         charts=charts,
                         tools_used=list(tools_used),
+                        premium_required=premium_required,
                     )
                 convo.append({"role": "assistant", "content": _assistant_blocks(resp.content)})
                 results = []
@@ -134,6 +148,7 @@ async def run_chat(messages: list[dict], authorization: str, llm=None, url: str 
                         continue
                     r = await session.call_tool(b.name, b.input)
                     tools_used.setdefault(b.name, None)
+                    premium_required = premium_required or _premium_tool_error(r)
                     text = _tool_result_content(r, b.name, charts)
                     results.append(
                         {"type": "tool_result", "tool_use_id": b.id, "content": text, "is_error": bool(r.isError)}
@@ -143,4 +158,5 @@ async def run_chat(messages: list[dict], authorization: str, llm=None, url: str 
         reply="No pude completar la consulta. Intenta reformular tu pregunta.",
         charts=charts,
         tools_used=list(tools_used),
+        premium_required=premium_required,
     )

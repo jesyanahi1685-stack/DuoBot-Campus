@@ -109,6 +109,7 @@ async def test_chat_charts(post_chat, monkeypatch, caplog, case):
         "reply": "Respuesta",
         "charts": [CHART] if valid else [],
         "tools_used": ["estadisticas", "ping"],
+        "premium_required": False,
         "quota": {"limit": 15, "used": 1, "remaining": 14},
     }
     assert [call.args[0] for call in call_tool.await_args_list] == tool_names
