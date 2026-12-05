@@ -61,6 +61,18 @@
   position: relative;
   flex: none;
   max-width: max(224px, min(55%, calc(100% - 288px)));
+}
+
+.campus-artifacts-layer,
+.campus-artifacts-surface {
+  position: absolute;
+  inset: 0;
+}
+
+.campus-artifacts-layer { background: var(--raised); }
+.campus-artifacts-layer-accent { background: color-mix(in srgb, var(--canvas) 84%, var(--accent)); }
+
+.campus-artifacts-surface {
   background: var(--canvas);
   border-inline-start: 1px solid var(--line);
 }
@@ -253,7 +265,7 @@
   .campus-workspace[data-menu-open] .campus-artifacts {
     position: absolute;
     inset: 0 0 0 auto;
-    z-index: 2;
+    z-index: 3;
     max-width: calc(100% - 24px);
   }
 }

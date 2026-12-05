@@ -23,7 +23,9 @@
   color: var(--ink);
 }
 
-.prompt-bar-mic { opacity: .65; cursor: not-allowed; }
+.prompt-bar-mic:disabled { opacity: .65; cursor: not-allowed; }
+.prompt-bar-mic[aria-pressed="true"] { background: var(--soft); color: var(--accent); }
+.prompt-bar-voice-status { color: var(--muted); font-size: .8125rem; }
 
 .prompt-bar-popover {
   position: absolute;
@@ -39,5 +41,6 @@
 .prompt-bar-popover::-webkit-scrollbar { display: none; }
 
 .prompt-bar-popover p { padding: 4px 8px; color: var(--muted); font-size: .75rem; }
+.prompt-bar-file-option { font-size: .875rem; }
 .prompt-bar-popover li { display: flex; align-items: center; gap: 10px; padding: 7px 8px; }
 .prompt-bar-popover li svg { flex: none; color: var(--muted); }

@@ -15,6 +15,16 @@ import { getHistory, parseConversation, quotaFromError, requiresPremium, type Qu
 import { createPortal } from "react-dom";
 
 const MAX_QUESTION_LENGTH = 4000;
+const MAX_ATTACHMENTS = 5;
+const TEXT_FILE = /\.(txt|md|csv|json|tsv)$/i;
+type Attachment = { name: string; text: string };
+
+function composeMessage(input: string, attachments: Attachment[]) {
+  if (!attachments.length) return input.trim();
+  const question = input.trim() || "Revisa los archivos adjuntos.";
+  const files = attachments.map(({ name, text }) => `Archivo: ${name}\n${text}`);
+  return [question, ...files].join("\n\n");
+}
 const examples = [
   "¿Cuál es el promedio de Ingeniería Electrónica, cohorte 2025?",
   "¿Cuál es la asistencia promedio de la cohorte 2025?",
@@ -199,17 +209,20 @@ type ChatProps = {
   onUnauthorized: () => void;
   plan?: string;
   onUpgrade: () => void;
-  onHistorySelected: () => void;
-  quota: QuotaDisplay | null;
   onQuotaChange: (quota: QuotaDisplay | null) => void;
 };
 
-export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistorySelected, quota, onQuotaChange }: ChatProps) {
+export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaChange }: ChatProps) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
+  const activeConversation = useRef<string | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
+  const [readingFiles, setReadingFiles] = useState(false);
+  const [draftVersion, setDraftVersion] = useState(0);
   const [premiumNeeded, setPremiumNeeded] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -221,11 +234,23 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
   }, []);
 
   const pending = useRef<AbortController | null>(null);
+  const reading = useRef(false);
+  const fileReadGeneration = useRef(0);
+  const focusNewDraft = useRef(false);
 
   useEffect(() => () => pending.current?.abort(), []);
   const composer = useRef<HTMLTextAreaElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const followConversation = useRef(true);
+
+  useEffect(() => { activeConversation.current = conversationId; }, [conversationId]);
+
+  useEffect(() => {
+    if (focusNewDraft.current) {
+      focusNewDraft.current = false;
+      composer.current?.focus();
+    }
+  }, [draftVersion]);
 
   useEffect(() => {
     if (log.current && followConversation.current) {
@@ -240,22 +265,76 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
     field.style.height = `${Math.min(field.scrollHeight, 192)}px`;
   }, [input]);
 
-  const nearLimit = input.length >= MAX_QUESTION_LENGTH - 200;
+  const payload = composeMessage(input, attachments);
+  const overLimit = payload.length > MAX_QUESTION_LENGTH;
+  const nearLimit = payload.length >= MAX_QUESTION_LENGTH - 200;
 
-  function newConversation() {
-    if (pending.current) return;
+  async function addFiles(files: File[]) {
+    if (!files.length || reading.current || pending.current) return;
+    setAttachmentError(null);
+    if (files.length + attachments.length > MAX_ATTACHMENTS) {
+      setAttachmentError(`Puedes adjuntar hasta ${MAX_ATTACHMENTS} archivos por mensaje.`);
+      return;
+    }
+    if (files.some((file) => !TEXT_FILE.test(file.name) || file.size > MAX_QUESTION_LENGTH * 4)) {
+      setAttachmentError("Selecciona archivos de texto TXT, MD, CSV, JSON o TSV de hasta 16 KB.");
+      return;
+    }
+    reading.current = true;
+    setReadingFiles(true);
+    const generation = fileReadGeneration.current;
+    try {
+      const next = await Promise.all(files.map(async (file) => ({
+        name: file.name.replace(/[\r\n]/g, " "),
+        text: (await file.text()).trim(),
+      })));
+      if (generation !== fileReadGeneration.current) return;
+      if (next.some(({ text }) => !text || /[\u0000\uFFFD]/.test(text))) {
+        setAttachmentError("Selecciona archivos de texto UTF-8 con contenido.");
+        return;
+      }
+      if (composeMessage("", [...attachments, ...next]).length > MAX_QUESTION_LENGTH) {
+        setAttachmentError("Los adjuntos exceden los 4000 caracteres disponibles por mensaje.");
+        return;
+      }
+      setAttachments([...attachments, ...next]);
+      composer.current?.focus();
+    } catch {
+      if (generation === fileReadGeneration.current) setAttachmentError("No se pudieron leer los archivos seleccionados.");
+    } finally {
+      if (generation === fileReadGeneration.current) {
+        reading.current = false;
+        setReadingFiles(false);
+      }
+    }
+  }
+
+  function resetConversation() {
+    pending.current?.abort();
+    pending.current = null;
+    fileReadGeneration.current += 1;
+    reading.current = false;
+    setReadingFiles(false);
+    setHistoryLoading(false);
     setLoading(false);
     setConversationId(null);
     setPremiumNeeded(false);
     setMessages([]);
     setInput("");
+    setAttachments([]);
+    setAttachmentError(null);
     setError(null);
     followConversation.current = true;
-    composer.current?.focus();
+    focusNewDraft.current = true;
+    setDraftVersion((current) => current + 1);
+  }
+
+  function newConversation() {
+    if (!pending.current && !reading.current) resetConversation();
   }
 
   async function openConversation(id: string) {
-    if (pending.current || id === conversationId) return;
+    if (pending.current || reading.current || id === conversationId) return;
     const controller = new AbortController();
     pending.current = controller;
     setHistoryLoading(true);
@@ -268,13 +347,14 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
       setMessages(restored);
       setConversationId(id);
       setInput("");
+      setAttachments([]);
+      setAttachmentError(null);
+      setDraftVersion((current) => current + 1);
       setPremiumNeeded(false);
       followConversation.current = true;
-      onHistorySelected();
     } catch (err) {
       if (!controller.signal.aborted) {
         setError(err instanceof Error ? err.message : "No se pudo abrir la conversación.");
-        onHistorySelected();
       }
     } finally {
       if (pending.current === controller) {
@@ -287,8 +367,8 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const draft = input;
-    const text = draft.trim();
-    if (!text || pending.current) return;
+    const text = composeMessage(draft, attachments);
+    if (!text || text.length > MAX_QUESTION_LENGTH || pending.current || reading.current) return;
     const controller = new AbortController();
     pending.current = controller;
     const next: Msg[] = [...messages, { role: "user", content: text }];
@@ -327,6 +407,8 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
       }
       setConversationId(typeof data.conversation_id === "string" ? data.conversation_id : null);
       setMessages([...next, { role: "assistant", content: data.reply, charts }]);
+      setAttachments([]);
+      setAttachmentError(null);
       setHistoryRevision(n => n + 1);
     } catch (err) {
       if (controller.signal.aborted) return;
@@ -343,8 +425,10 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
     }
   }
 
-  const busy = loading || historyLoading;
-  const history = <HistoryPanel token={token} active={conversationId} revision={historyRevision} busy={busy} onSelect={openConversation} onUnauthorized={onUnauthorized} />;
+  const busy = loading || historyLoading || readingFiles;
+  const history = <HistoryPanel token={token} active={conversationId} revision={historyRevision} busy={busy} onSelect={openConversation} onDeleted={(id) => {
+    if (id === activeConversation.current) resetConversation();
+  }} onUnauthorized={onUnauthorized} />;
   return (
     <>
       {historySlot && createPortal(history, historySlot)}
@@ -426,10 +510,34 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
         </div>}
       </div>
       <form onSubmit={send} className="campus-composer">
-        <p className="campus-chart-quota" role="status">
-          {quota ? `Te quedan ${quota.remaining} de ${quota.limit} mensajes hoy` : "Cuota diaria: se mostrará después de una consulta."}
-        </p>
-        <PromptBar busy={busy} canSend={Boolean(input.trim())}>
+        <PromptBar
+          key={draftVersion}
+          busy={busy}
+          canSend={Boolean(payload) && !overLimit}
+          onFiles={addFiles}
+          onDictation={(text) => {
+            if (pending.current) return;
+            setInput((current) => [current.trimEnd(), text.trim()].filter(Boolean).join(" ").slice(0, MAX_QUESTION_LENGTH));
+          }}
+        >
+          {attachments.length > 0 && (
+            <ul className="campus-composer-attachments" aria-label="Archivos adjuntos">
+              {attachments.map(({ name }, index) => (
+                <li key={index}>
+                  <span title={name}>{name}</span>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    aria-label={`Quitar ${name}`}
+                    onClick={() => {
+                      setAttachments((current) => current.filter((_, position) => index !== position));
+                      setAttachmentError(null);
+                    }}
+                  >×</button>
+                </li>
+              ))}
+            </ul>
+          )}
           <label htmlFor="chat-question" className="sr-only">Tu pregunta</label>
           <textarea
             ref={composer}
@@ -450,9 +558,11 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
             className="campus-composer-input"
           />
         </PromptBar>
+        {readingFiles && <p className="campus-subtle" role="status">Leyendo archivos…</p>}
+        {attachmentError && <p className="campus-notice campus-notice-error" role="alert">{attachmentError}</p>}
         {nearLimit && (
           <p id="chat-question-length" className="campus-subtle mt-2 text-right">
-            {input.length} de {MAX_QUESTION_LENGTH} caracteres
+            {payload.length} de {MAX_QUESTION_LENGTH} caracteres{overLimit && ". Acorta el mensaje o quita un adjunto."}
           </p>
         )}
       </form>

@@ -111,6 +111,7 @@ def test_create_continue_and_restore_chart(client, auth, assistant, monkeypatch)
     assert len(listed) == 1
     assert listed[0]["id"] == conversation_id
     assert listed[0]["title"] == first[:60]
+    assert listed[0]["pinned"] is False
     assert datetime.fromisoformat(listed[0]["updated_at"]).tzinfo is not None
 
     detail = client.get(f"/conversations/{conversation_id}", headers=headers).json()
@@ -136,6 +137,7 @@ def test_isolation_identical_not_found_and_cascade(client, auth, assistant):
         route = f"/conversations/{conversation_id}"
         responses = [
             client.get(route, headers=other),
+            client.patch(route, headers=other, json={"title": "Ajeno", "pinned": True}),
             client.delete(route, headers=other),
             client.post("/chat", headers=other, json=payload("Acceso", conversation_id)),
         ]
@@ -159,9 +161,55 @@ def test_requires_authentication(client, assistant):
     route = f"/conversations/{uuid4()}"
     assert client.get("/conversations").status_code == 401
     assert client.get(route).status_code == 401
+    assert client.patch(route, json={"pinned": True}).status_code == 401
     assert client.delete(route).status_code == 401
     assert client.post("/chat", json=payload("Hola")).status_code == 401
     assistant.assert_not_awaited()
+
+
+def test_allows_patch_preflight_from_student_frontend(client):
+    response = client.options(f"/conversations/{uuid4()}", headers={
+        "Origin": settings.frontend_url,
+        "Access-Control-Request-Method": "PATCH",
+        "Access-Control-Request-Headers": "Authorization, Content-Type",
+    })
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == settings.frontend_url
+
+
+def test_rename_pin_and_unpin_preserve_history(client, auth, assistant):
+    headers = auth("history-manage")
+    first = client.post("/chat", headers=headers, json=payload("Primero")).json()["conversation_id"]
+    second = client.post("/chat", headers=headers, json=payload("Segundo")).json()["conversation_id"]
+    route = f"/conversations/{first}"
+    assert [item["id"] for item in client.get("/conversations", headers=headers).json()] == [second, first]
+
+    pinned = client.patch(route, headers=headers, json={"pinned": True})
+    assert pinned.status_code == 200
+    assert pinned.json()["pinned"] is True
+    assert pinned.json()["title"] == "Primero"
+
+    renamed = client.patch(route, headers=headers, json={"title": "  Mi conversación  "})
+    assert renamed.status_code == 200
+    assert renamed.json() == {**pinned.json(), "title": "Mi conversación"}
+    assert [item["id"] for item in client.get("/conversations", headers=headers).json()] == [first, second]
+    detail = client.get(route, headers=headers).json()
+    assert detail["title"] == "Mi conversación"
+    assert [message["content"] for message in detail["messages"]] == ["Primero", "Respuesta"]
+
+    unpinned = client.patch(route, headers=headers, json={"pinned": False})
+    assert unpinned.status_code == 200
+    assert unpinned.json() == {**renamed.json(), "pinned": False}
+    assert [item["id"] for item in client.get("/conversations", headers=headers).json()] == [second, first]
+
+
+@pytest.mark.parametrize("changes", [
+    {}, {"title": ""}, {"title": "   "}, {"title": "x" * 61}, {"title": None},
+    {"pinned": None}, {"pinned": "true"}, {"pinned": True, "user_id": "otro"},
+])
+def test_rejects_invalid_conversation_changes(client, auth, changes):
+    response = client.patch(f"/conversations/{uuid4()}", headers=auth("history-invalid"), json=changes)
+    assert response.status_code == 422
 
 
 def test_legacy_transcript_is_forwarded_on_creation(client, auth, assistant):

@@ -1,13 +1,14 @@
 import type { ChartSpec } from "./chart-spec";
 
-export type HistoryItem = { id: string; title: string; updated_at: string };
+export type HistoryItem = { id: string; title: string; updated_at: string; pinned?: boolean };
+type HistoryChanges = { title?: string; pinned?: boolean };
 export type HistoryMessage = { role: "user" | "assistant"; content: string; charts?: ChartSpec[] };
 export type QuotaDisplay = { limit: number; remaining: number };
 const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 export function parseHistory(value: unknown): HistoryItem[] {
   if (!Array.isArray(value)) throw new Error("El historial recibido no es válido.");
-  return value.filter((v): v is HistoryItem => record(v) && typeof v.id === "string" && !!v.id && typeof v.title === "string" && typeof v.updated_at === "string" && Number.isFinite(Date.parse(v.updated_at)));
+  return value.filter((v): v is HistoryItem => record(v) && typeof v.id === "string" && !!v.id && typeof v.title === "string" && typeof v.updated_at === "string" && Number.isFinite(Date.parse(v.updated_at)) && (v.pinned === undefined || typeof v.pinned === "boolean"));
 }
 export function parseConversation(value: unknown, id: string, parseCharts: (value: unknown) => ChartSpec[]): HistoryMessage[] {
   if (!record(value) || value.id !== id || !Array.isArray(value.messages)) throw new Error("La conversación recibida no es válida.");
@@ -29,4 +30,22 @@ export async function getHistory(url: string, token: string, signal: AbortSignal
   const data: unknown = await response.json();
   signal.throwIfAborted();
   return { unauthorized: false as const, data };
+}
+
+export async function mutateHistory(url: string, token: string, id: string, changes?: HistoryChanges) {
+  const response = await fetch(`${url}/conversations/${encodeURIComponent(id)}`, {
+    method: changes ? "PATCH" : "DELETE",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(changes && { "Content-Type": "application/json" }),
+    },
+    body: changes ? JSON.stringify(changes) : undefined,
+  });
+  if (response.status === 401) return { unauthorized: true as const, item: null };
+  if (response.status === 404) throw new Error("La conversación ya no está disponible.");
+  if (!response.ok) throw new Error(changes ? "No se pudo actualizar la conversación." : "No se pudo eliminar la conversación.");
+  if (!changes) return { unauthorized: false as const, item: null };
+  const [item] = parseHistory([await response.json()]);
+  if (!item || item.id !== id) throw new Error("La conversación recibida no es válida.");
+  return { unauthorized: false as const, item };
 }
