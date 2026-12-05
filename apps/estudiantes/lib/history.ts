@@ -25,7 +25,7 @@ export function requiresPremium(value: unknown): boolean {
 export async function getHistory(url: string, token: string, signal: AbortSignal, id?: string) {
   const response = await fetch(`${url}/conversations${id === undefined ? "" : `/${encodeURIComponent(id)}`}`, { headers: { Authorization: `Bearer ${token}` }, signal, cache: "no-store" });
   if (response.status === 401) return { unauthorized: true as const, data: null };
-  if (!response.ok) throw new Error(response.status === 404 ? "No se encontró la conversación. Actualiza el historial." : "No se pudo recuperar el historial. Intenta de nuevo.");
+  if (!response.ok) throw new Error(response.status === 404 ? "No se encontró la conversación. Recarga la página para actualizar el historial." : "No se pudo recuperar el historial. Intenta de nuevo.");
   const data: unknown = await response.json();
   signal.throwIfAborted();
   return { unauthorized: false as const, data };
