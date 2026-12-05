@@ -4,14 +4,17 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import type { Session } from "@supabase/supabase-js";
 import AuthForm from "@/components/AuthForm";
+import ArtifactsPanel from "@/components/ArtifactsPanel";
 import Billing from "@/components/Billing";
 import Chat from "@/components/Chat";
 import LoginBackdrop from "@/components/LoginBackdrop";
 import Logo from "@/components/Logo";
+import SettingsDialog from "@/components/SettingsDialog";
 import SidebarAccount from "@/components/SidebarAccount";
 import StaggeredMenu from "@/components/StaggeredMenu";
 import SwipeToast from "@/components/SwipeToast";
 import { API_URL, APP } from "@/lib/config";
+import type { QuotaDisplay } from "@/lib/history";
 import { getSupabase } from "@/lib/supabase";
 import loginIllustration from "./login-illustration.png";
 
@@ -24,6 +27,9 @@ export default function Home() {
   const [me, setMe] = useState<Me | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [artifactsOpen, setArtifactsOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [quota, setQuota] = useState<QuotaDisplay | null>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const [notice, setNotice] = useState<{ text: string; tone: "info" | "warning" } | null>(null);
   const [showPremiumToast, setShowPremiumToast] = useState(false);
@@ -39,6 +45,9 @@ export default function Home() {
       if (event === "SIGNED_OUT") {
         setMenuOpen(false);
         setShowPremiumToast(false);
+        setArtifactsOpen(false);
+        setSettingsOpen(false);
+        setQuota(null);
       }
       setSession(s);
     });
@@ -114,7 +123,10 @@ export default function Home() {
               aria-label="Menú del chat"
               aria-expanded={menuOpen}
               aria-controls="campus-chat-menu"
-              onClick={() => setMenuOpen((open) => !open)}
+              onClick={() => {
+                if (window.matchMedia("(max-width: 800px)").matches) setArtifactsOpen(false);
+                setMenuOpen((open) => !open);
+              }}
             >
               <span aria-hidden="true" className="campus-menu-icon" />
             </button>
@@ -124,6 +136,21 @@ export default function Home() {
             <span className="campus-wordmark">DuoBot Campus</span>
             <span className="campus-area">Estudiantes</span>
           </div>
+          {session && (
+            <button
+              type="button"
+              className="campus-button campus-menu-toggle campus-artifacts-toggle"
+              aria-label="Panel de artefactos"
+              aria-expanded={artifactsOpen}
+              aria-controls="campus-artifacts"
+              onClick={() => {
+                if (window.matchMedia("(max-width: 800px)").matches) setMenuOpen(false);
+                setArtifactsOpen((open) => !open);
+              }}
+            >
+              <span aria-hidden="true" className="campus-menu-icon" />
+            </button>
+          )}
         </div>
       </header>
 
@@ -163,15 +190,30 @@ export default function Home() {
           </div>
         ) : (
           <div className="campus-workspace" data-menu-open={menuOpen}>
-            <StaggeredMenu open={menuOpen} onClose={closeMenu} account={menuOpen && (
-              <SidebarAccount user={session.user} email={me?.email} role={me?.role} onSignOut={signOut} />
-            )}>
-              {me && <Billing key={session.user.id} token={session.access_token} plan={me.plan} />}
+            <StaggeredMenu
+              open={menuOpen}
+              onClose={closeMenu}
+              account={menuOpen && (
+                <SidebarAccount
+                  user={session.user}
+                  email={me?.email}
+                  role={me?.role}
+                  plan={me?.plan}
+                  token={session.access_token}
+                  onSignOut={signOut}
+                  onSettings={() => setSettingsOpen(true)}
+                />
+              )}
+            >
+              <Billing key={session.user.id} token={session.access_token} plan={me?.plan} />
             </StaggeredMenu>
             <div
               className="campus-conversation"
               onFocus={(event) => {
-                if (event.currentTarget.contains(event.target) && menuOpen && window.matchMedia("(max-width: 800px)").matches) setMenuOpen(false);
+                if (event.currentTarget.contains(event.target) && window.matchMedia("(max-width: 800px)").matches) {
+                  setMenuOpen(false);
+                  setArtifactsOpen(false);
+                }
               }}
             >
               {notice && (
@@ -179,9 +221,26 @@ export default function Home() {
                   <p className={`campus-notice campus-notice-${notice.tone}`} role="status">{notice.text}</p>
                 </div>
               )}
-              <Chat key={session.user.id} token={session.access_token} onUnauthorized={handleExpiredSession} plan={me?.plan} onUpgrade={() => setMenuOpen(true)} onHistorySelected={closeMenu} />
+              <Chat
+                key={session.user.id}
+                token={session.access_token}
+                onUnauthorized={handleExpiredSession}
+                plan={me?.plan}
+                onUpgrade={() => {
+                  if (window.matchMedia("(max-width: 800px)").matches) setArtifactsOpen(false);
+                  setMenuOpen(true);
+                }}
+                onHistorySelected={closeMenu}
+                quota={quota}
+                onQuotaChange={setQuota}
+              />
             </div>
             {showPremiumToast && <SwipeToast title="Tu plan Premium está activo." duration={30_000} />}
+            {artifactsOpen && (
+              <div className="campus-menu-backdrop" aria-hidden="true" onClick={() => setArtifactsOpen(false)} />
+            )}
+            <ArtifactsPanel open={artifactsOpen} />
+            {settingsOpen && <SettingsDialog quota={quota} onClose={() => setSettingsOpen(false)} />}
           </div>
         )}
       </main>

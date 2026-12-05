@@ -1,14 +1,18 @@
 "use client";
 
 import { useState } from "react";
+import { ArrowUpRight01Icon, CodeIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import { API_URL } from "@/lib/config";
 
-type Props = { token: string; plan: string };
+type Props = { token: string; plan?: string; inAccount?: boolean };
 
-export default function Billing({ token, plan }: Props) {
+export default function Billing({ token, plan, inAccount = false }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const premium = plan === "premium";
+  const missingPlan = !plan;
+  const label = premium ? "Administrar suscripción" : "Mejorar plan";
 
   async function go(path: "checkout" | "portal") {
     setLoading(true);
@@ -28,18 +32,23 @@ export default function Billing({ token, plan }: Props) {
   }
 
   return (
-    <section className="campus-plan" aria-label="Plan y suscripción">
-      <p>Plan actual: <strong>{premium ? "Premium" : "Gratuito"}</strong></p>
+    <div>
       <button
         type="button"
         onClick={() => go(premium ? "portal" : "checkout")}
-        disabled={loading}
-        className="campus-button campus-button-secondary"
+        disabled={loading || missingPlan}
+        className="campus-menu-row"
       >
-        {loading ? "Redirigiendo…" : premium ? "Administrar suscripción" : "Mejorar a Premium"}
+        <HugeiconsIcon icon={inAccount ? ArrowUpRight01Icon : CodeIcon} size={18} aria-hidden="true" />
+        {inAccount ? (loading ? "Redirigiendo…" : label) : (
+          <>
+            <span>Code</span>
+            <span className="campus-menu-plan">{loading ? "Abriendo…" : premium ? "Administrar" : label}</span>
+          </>
+        )}
       </button>
       <span className="sr-only" role="status">{loading ? "Abriendo la página de suscripción…" : ""}</span>
       {error && <p className="campus-notice campus-notice-error" role="alert">{error}</p>}
-    </section>
+    </div>
   );
 }

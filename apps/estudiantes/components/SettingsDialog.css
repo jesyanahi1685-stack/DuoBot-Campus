@@ -1,0 +1,122 @@
+.campus-settings {
+  width: min(36rem, calc(100% - 2rem));
+  max-height: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 0;
+  overflow: auto;
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+
+.campus-settings::backdrop {
+  background: #09090bb5;
+}
+
+.campus-settings-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  padding-inline: 16px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.campus-settings-header h2 {
+  font-size: .9375rem;
+  font-weight: 650;
+}
+
+.campus-settings-header button {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  color: var(--muted);
+  border-radius: 8px;
+}
+
+.campus-settings-header button:hover {
+  color: var(--ink);
+  background: var(--soft);
+}
+
+.campus-settings-body {
+  display: grid;
+  grid-template-columns: minmax(6rem, 25%) minmax(0, 1fr);
+}
+
+.campus-settings-nav {
+  padding: 12px 8px;
+  background: var(--canvas);
+  border-inline-end: 1px solid var(--line);
+}
+
+.campus-settings-nav [aria-current] {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--soft), var(--accent) 8%);
+  border-radius: 8px;
+  font-size: .8125rem;
+  font-weight: 600;
+}
+
+.campus-settings-nav svg {
+  flex: none;
+}
+
+.campus-settings-quota {
+  padding: clamp(14px, 4vw, 24px);
+}
+
+.campus-settings-quota h3 {
+  font-size: .9375rem;
+  font-weight: 600;
+}
+
+.campus-settings-balance {
+  margin: 14px 0 10px;
+  color: var(--muted);
+  font-size: .875rem;
+}
+
+.campus-settings-balance strong {
+  color: var(--ink);
+  font-size: 1.625rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.campus-settings-meter {
+  display: block;
+  width: 100%;
+  height: 8px;
+  appearance: none;
+  accent-color: var(--accent);
+  background: var(--soft);
+  border: 0;
+  border-radius: 999px;
+}
+
+.campus-settings-meter::-webkit-meter-bar {
+  height: 100%;
+  background: var(--soft);
+  border: 0;
+  border-radius: 999px;
+}
+
+.campus-settings-meter::-webkit-meter-optimum-value {
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.campus-settings-meter::-moz-meter-bar {
+  background: var(--accent);
+  border-radius: 999px;
+}

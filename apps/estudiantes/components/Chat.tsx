@@ -1,6 +1,8 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState } from "react";
+import { PlusSignIcon } from "@hugeicons/core-free-icons";
+import { HugeiconsIcon } from "@hugeicons/react";
 import PromptBar from "./PromptBar";
 import SplitText from "./SplitText";
 import ThoughtLine from "./ThoughtLine";
@@ -192,18 +194,31 @@ function AssistantMessage({ content }: { content: string }) {
   );
 }
 
-export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistorySelected }: { token: string; onUnauthorized: () => void; plan?: string; onUpgrade: () => void; onHistorySelected: () => void }) {
+type ChatProps = {
+  token: string;
+  onUnauthorized: () => void;
+  plan?: string;
+  onUpgrade: () => void;
+  onHistorySelected: () => void;
+  quota: QuotaDisplay | null;
+  onQuotaChange: (quota: QuotaDisplay | null) => void;
+};
+
+export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistorySelected, quota, onQuotaChange }: ChatProps) {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [quota, setQuota] = useState<QuotaDisplay | null>(null);
   const [premiumNeeded, setPremiumNeeded] = useState(false);
   const [historyRevision, setHistoryRevision] = useState(0);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historySlot, setHistorySlot] = useState<HTMLElement | null>(null);
-  useEffect(() => { setHistorySlot(document.getElementById("a3-history-slot")); }, []);
+  const [newConversationSlot, setNewConversationSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    setHistorySlot(document.getElementById("a3-history-slot"));
+    setNewConversationSlot(document.getElementById("campus-new-conversation-slot"));
+  }, []);
 
   const pending = useRef<AbortController | null>(null);
 
@@ -290,7 +305,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
       if (controller.signal.aborted) return;
       if (res.status === 401) return onUnauthorized();
       if (!res.ok) {
-        setQuota(quotaFromError(data));
+        onQuotaChange(quotaFromError(data));
         if (requiresPremium(data)) {
           setPremiumNeeded(true);
           throw new Error("Esta consulta requiere el plan Premium.");
@@ -303,7 +318,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
         if (res.status >= 500) throw new Error("DuoBot no está disponible en este momento. Inténtalo de nuevo más tarde.");
         throw new Error(typeof data.detail === "string" ? data.detail : "No pudimos obtener una respuesta.");
       }
-      setQuota(parseQuota(data.quota));
+      onQuotaChange(parseQuota(data.quota));
       const charts = parseCharts(data.charts);
       const needsPremium = requiresPremium(data);
       setPremiumNeeded(needsPremium);
@@ -315,7 +330,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
       setHistoryRevision(n => n + 1);
     } catch (err) {
       if (controller.signal.aborted) return;
-      if (err instanceof TypeError) setQuota(null);
+      if (err instanceof TypeError) onQuotaChange(null);
       setMessages(messages);
       setInput(draft);
       composer.current?.focus();
@@ -329,10 +344,17 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
   }
 
   const busy = loading || historyLoading;
-  const history = <HistoryPanel token={token} active={conversationId} revision={historyRevision} busy={busy} onSelect={openConversation} onNew={() => { newConversation(); onHistorySelected(); }} onUnauthorized={onUnauthorized} />;
+  const history = <HistoryPanel token={token} active={conversationId} revision={historyRevision} busy={busy} onSelect={openConversation} onUnauthorized={onUnauthorized} />;
   return (
     <>
       {historySlot && createPortal(history, historySlot)}
+      {newConversationSlot && createPortal(
+        <button type="button" className="campus-menu-row" onClick={newConversation} disabled={busy}>
+          <HugeiconsIcon icon={PlusSignIcon} size={18} aria-hidden="true" />
+          Nueva conversación
+        </button>,
+        newConversationSlot,
+      )}
     <section className="campus-thread" aria-labelledby="chat-title">
       {messages.length === 0 ? (
         <div className="campus-thread-log">
@@ -359,11 +381,6 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onHistory
       ) : (
         <>
           <h1 id="chat-title" className="sr-only">{greeting}</h1>
-          <div className="flex justify-end">
-            <button type="button" className="campus-button campus-button-secondary" onClick={newConversation} disabled={busy}>
-              Nueva conversación
-            </button>
-          </div>
           <div
             ref={log}
             className="campus-thread-log"

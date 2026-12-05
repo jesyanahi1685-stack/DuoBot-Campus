@@ -42,13 +42,18 @@ export default function StaggeredMenu({ children, account, open, onClose }: Prop
         <div className="campus-menu-layer" aria-hidden="true" />
         <div className="campus-menu-layer campus-menu-layer-accent" aria-hidden="true" />
         <aside id="campus-chat-menu" className="campus-menu-panel" aria-label="Menú del chat">
-          <section className="campus-menu-section campus-menu-history" aria-labelledby="campus-history-title">
-            <h2 id="campus-history-title">Conversaciones</h2>
-            <div id="a3-history-slot" />
-          </section>
+          <div className="campus-menu-scroll">
+            <div className="campus-menu-section campus-menu-actions">
+              <div id="campus-new-conversation-slot" />
+              {children}
+            </div>
+            <section className="campus-menu-section campus-menu-history" aria-labelledby="campus-history-title">
+              <h2 id="campus-history-title">Conversaciones</h2>
+              <div id="a3-history-slot" />
+            </section>
+          </div>
           <div className="campus-menu-section campus-menu-footer">
             {account}
-            {children && <div className="campus-menu-billing">{children}</div>}
           </div>
         </aside>
       </div>
