@@ -1,11 +1,11 @@
 """Historial privado y persistencia de los turnos del chat."""
 from datetime import datetime, timedelta, timezone
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, ConfigDict, AwareDatetime, field_validator
+from pydantic import AwareDatetime, BaseModel, ConfigDict, StrictBool, StringConstraints, field_validator, model_validator
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
 
@@ -46,12 +46,27 @@ class ConversationItem(BaseModel):
 
     id: UUID
     title: str
+    pinned: bool
     updated_at: AwareDatetime
 
     @field_validator("updated_at", mode="before")
     @classmethod
     def updated_at_utc(cls, value: datetime) -> datetime:
         return _as_utc(value)
+
+
+class ConversationPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)] | None = None
+    pinned: StrictBool | None = None
+
+    @model_validator(mode="after")
+    def require_changes(self) -> "ConversationPatch":
+        changes = self.model_dump(exclude_unset=True)
+        if not changes or None in changes.values():
+            raise ValueError("Envía un título o un estado de fijación válido.")
+        return self
 
 
 class StoredMessage(BaseModel):
@@ -92,7 +107,7 @@ def list_conversations(
     conversations = db.scalars(
         select(Conversation)
         .where(Conversation.user_id == profile.user_id)
-        .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
+        .order_by(Conversation.pinned.desc(), Conversation.updated_at.desc(), Conversation.id.desc())
         .limit(MAX_CONVERSATIONS)
     )
     return [ConversationItem.model_validate(conversation) for conversation in conversations]
@@ -115,6 +130,26 @@ def get_conversation(
         title=conversation.title,
         messages=[StoredMessage.model_validate(message) for message in messages],
     )
+
+
+@router.patch("/conversations/{conversation_id}", response_model=ConversationItem, responses=NOT_FOUND)
+def patch_conversation(
+    conversation_id: UUID,
+    changes: ConversationPatch,
+    profile: Profile = Depends(current_http_profile),
+    db: Session = Depends(get_db),
+) -> ConversationItem:
+    conversation = db.scalar(
+        update(Conversation)
+        .where(Conversation.id == conversation_id, Conversation.user_id == profile.user_id)
+        .values(**changes.model_dump(exclude_unset=True))
+        .returning(Conversation)
+    )
+    if conversation is None:
+        raise ConversationNotFound
+    result = ConversationItem.model_validate(conversation)
+    db.commit()
+    return result
 
 
 @router.delete("/conversations/{conversation_id}", status_code=204, responses=NOT_FOUND)

@@ -1,0 +1,71 @@
+.campus-history-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 2px;
+}
+
+.campus-history-row small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.campus-history-row small svg { color: var(--accent); }
+
+.campus-history-more {
+  display: grid;
+  width: 32px;
+  min-height: 32px;
+  margin-top: 3px;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--muted);
+}
+
+.campus-history-more:hover:enabled,
+.campus-history-more[aria-expanded="true"] {
+  color: var(--ink);
+  background: var(--soft);
+}
+
+.campus-history-popover {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  margin: 4px 1px;
+}
+
+.campus-history-popover .campus-menu-row {
+  min-height: 32px;
+  font-size: .8125rem;
+}
+
+.campus-history-popover .campus-history-danger { color: var(--error); }
+
+.campus-history-form {
+  display: grid;
+  gap: 8px;
+}
+
+.campus-history-form .campus-control {
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: .8125rem;
+}
+
+.campus-history-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: end;
+  gap: 4px;
+}
+
+.campus-history-confirm button {
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--soft);
+  font-size: .8125rem;
+}
+
+.campus-history-confirm button:disabled { opacity: .6; }

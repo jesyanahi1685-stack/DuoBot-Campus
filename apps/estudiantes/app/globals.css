@@ -407,8 +407,6 @@ body {
 .campus-chart-table table { width: 100%; font-size: .8125rem; }
 .campus-chart-table :is(th, td) { padding: 4px 8px; border-bottom: 1px solid var(--line); text-align: start; }
 .campus-chart-table tbody td { text-align: end; font-variant-numeric: tabular-nums; }
-.campus-chart-quota { color: var(--muted); font-size: .8125rem; text-align: end; }
-.campus-chart-quota:not(:empty) { margin-bottom: 4px; }
 .campus-message-content :is(ul, ol) { padding-inline-start: 1.5em; }
 .campus-message-content ul { list-style: disc; }
 .campus-message-content ol { list-style: decimal; }
@@ -464,6 +462,26 @@ body {
   line-height: 1.5;
 }
 .campus-composer-input::placeholder { color: var(--muted); opacity: 1; }
+.campus-composer-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 4px 0;
+}
+.campus-composer-attachments li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  padding-inline: 8px 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--ink);
+  font-size: .8125rem;
+}
+.campus-composer-attachments span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.campus-composer-attachments button { flex: none; width: 28px; height: 28px; color: var(--muted); border-radius: 5px; }
+.campus-composer-attachments button:hover:enabled { color: var(--ink); background: var(--soft); }
 .campus-send { width: 44px; padding: 0; border-radius: 50%; flex: none; }
 .campus-popover {
   padding: 8px;

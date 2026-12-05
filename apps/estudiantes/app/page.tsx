@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import Image from "next/image";
 import type { Session } from "@supabase/supabase-js";
 import AuthForm from "@/components/AuthForm";
@@ -30,7 +30,6 @@ export default function Home() {
   const [artifactsOpen, setArtifactsOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quota, setQuota] = useState<QuotaDisplay | null>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
   const [notice, setNotice] = useState<{ text: string; tone: "info" | "warning" } | null>(null);
   const [showPremiumToast, setShowPremiumToast] = useState(false);
 
@@ -101,10 +100,6 @@ export default function Home() {
   }, [session, fetchMe]);
 
   const signOut = () => supabase?.auth.signOut();
-  const closeMenu = useCallback(() => {
-    setMenuOpen(false);
-    menuButton.current?.focus();
-  }, []);
   const handleExpiredSession = () => {
     setSessionExpired(true);
     return signOut();
@@ -117,16 +112,12 @@ export default function Home() {
         <div className="campus-header-inner">
           {session && (
             <button
-              ref={menuButton}
               type="button"
               className="campus-button campus-menu-toggle"
               aria-label="Menú del chat"
               aria-expanded={menuOpen}
               aria-controls="campus-chat-menu"
-              onClick={() => {
-                if (window.matchMedia("(max-width: 800px)").matches) setArtifactsOpen(false);
-                setMenuOpen((open) => !open);
-              }}
+              onClick={() => setMenuOpen((open) => !open)}
             >
               <span aria-hidden="true" className="campus-menu-icon" />
             </button>
@@ -143,10 +134,7 @@ export default function Home() {
               aria-label="Panel de artefactos"
               aria-expanded={artifactsOpen}
               aria-controls="campus-artifacts"
-              onClick={() => {
-                if (window.matchMedia("(max-width: 800px)").matches) setMenuOpen(false);
-                setArtifactsOpen((open) => !open);
-              }}
+              onClick={() => setArtifactsOpen((open) => !open)}
             >
               <span aria-hidden="true" className="campus-menu-icon" />
             </button>
@@ -192,7 +180,6 @@ export default function Home() {
           <div className="campus-workspace" data-menu-open={menuOpen}>
             <StaggeredMenu
               open={menuOpen}
-              onClose={closeMenu}
               account={menuOpen && (
                 <SidebarAccount
                   user={session.user}
@@ -207,15 +194,7 @@ export default function Home() {
             >
               <Billing key={session.user.id} token={session.access_token} plan={me?.plan} />
             </StaggeredMenu>
-            <div
-              className="campus-conversation"
-              onFocus={(event) => {
-                if (event.currentTarget.contains(event.target) && window.matchMedia("(max-width: 800px)").matches) {
-                  setMenuOpen(false);
-                  setArtifactsOpen(false);
-                }
-              }}
-            >
+            <div className="campus-conversation">
               {notice && (
                 <div className="campus-checkout-feedback">
                   <p className={`campus-notice campus-notice-${notice.tone}`} role="status">{notice.text}</p>
@@ -226,12 +205,7 @@ export default function Home() {
                 token={session.access_token}
                 onUnauthorized={handleExpiredSession}
                 plan={me?.plan}
-                onUpgrade={() => {
-                  if (window.matchMedia("(max-width: 800px)").matches) setArtifactsOpen(false);
-                  setMenuOpen(true);
-                }}
-                onHistorySelected={closeMenu}
-                quota={quota}
+                onUpgrade={() => setMenuOpen(true)}
                 onQuotaChange={setQuota}
               />
             </div>

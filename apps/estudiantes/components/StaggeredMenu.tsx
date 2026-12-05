@@ -8,10 +8,9 @@ type Props = {
   children: ReactNode;
   account: ReactNode;
   open: boolean;
-  onClose: () => void;
 };
 
-export default function StaggeredMenu({ children, account, open, onClose }: Props) {
+export default function StaggeredMenu({ children, account, open }: Props) {
   const root = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -25,19 +24,12 @@ export default function StaggeredMenu({ children, account, open, onClose }: Prop
         .from(".campus-menu-section", { y: 8, opacity: 0, duration: 0.24, stagger: 0.06 }, 0.22);
     });
 
-    const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing) onClose();
-    };
-    window.addEventListener("keydown", handleEscape);
-    return () => {
-      motion.revert();
-      window.removeEventListener("keydown", handleEscape);
-    };
-  }, [open, onClose]);
+    return () => motion.revert();
+  }, [open]);
 
   return (
     <>
-      {open && <div className="campus-menu-backdrop" aria-hidden="true" onClick={onClose} />}
+      {open && <div className="campus-menu-backdrop" aria-hidden="true" />}
       <div className="campus-menu-slot" ref={root} inert={!open} aria-hidden={!open}>
         <div className="campus-menu-layer" aria-hidden="true" />
         <div className="campus-menu-layer campus-menu-layer-accent" aria-hidden="true" />
