@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowUpRight01Icon, CodeIcon } from "@hugeicons/core-free-icons";
+import { ArrowUpRight01Icon, CreditCardIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { API_URL } from "@/lib/config";
 
@@ -39,10 +39,10 @@ export default function Billing({ token, plan, inAccount = false }: Props) {
         disabled={loading || missingPlan}
         className="campus-menu-row"
       >
-        <HugeiconsIcon icon={inAccount ? ArrowUpRight01Icon : CodeIcon} size={18} aria-hidden="true" />
+        <HugeiconsIcon icon={inAccount ? ArrowUpRight01Icon : CreditCardIcon} size={18} aria-hidden="true" />
         {inAccount ? (loading ? "Redirigiendo…" : label) : (
           <>
-            <span>Code</span>
+            <span>Plan</span>
             <span className="campus-menu-plan">{loading ? "Abriendo…" : premium ? "Administrar" : label}</span>
           </>
         )}
