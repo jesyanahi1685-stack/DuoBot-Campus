@@ -1,0 +1,5 @@
+/services/mcp-admin/models_ml/anomalies.json -text
+/services/mcp-admin/models_ml/anomalies_metrics.json -text
+/services/mcp-admin/models_ml/forecast.json -text
+/services/mcp-admin/models_ml/forecast_metrics.json -text
+/docs/HERRAMIENTAS_MCP.md text eol=lf
