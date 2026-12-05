@@ -10,9 +10,11 @@ from pydantic import Field
 from pymongo.errors import ConfigurationError, ConnectionFailure, PyMongoError
 from starlette.concurrency import run_in_threadpool
 
+from app.auth import AUTHENTICATION_CODE
 from app.career_catalog import CareerId, CareerName, resolve_career_id
 from app.db import get_mongo_db
 from app.guards import authenticate, require_role
+from app.tool_meta import tool_meta
 
 
 Year = Annotated[int, Field(strict=True, ge=2014, le=2025)]
@@ -74,7 +76,23 @@ def _query_indicators(year: int, month: int | None, career_id: CareerId | None) 
 
 
 def register(mcp: FastMCP) -> None:
-    @mcp.tool()
+    @mcp.tool(meta=tool_meta(
+        access={
+            "authentication": "jwt",
+            "profile_required": True,
+            "role": "admin",
+            "plans": ["free", "premium"],
+        },
+        errors={
+            AUTHENTICATION_CODE: "Falta el JWT o es inválido o vencido.",
+            "permission_denied": "El perfil no existe o carece del rol requerido.",
+            "profile_unavailable": "No se pudo comprobar el perfil.",
+            "career_not_found": "El nombre indicado no coincide con una carrera oficial.",
+            "career_mismatch": "El nombre y el código corresponden a carreras distintas.",
+            "mongo_unavailable": "MongoDB no está disponible.",
+            "mongo_query_failed": "No se pudieron consultar los indicadores.",
+        },
+    ))
     async def query_admin_indicators(
         ctx: Context,
         year: Year,
