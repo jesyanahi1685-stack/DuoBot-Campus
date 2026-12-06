@@ -126,6 +126,36 @@ def test_create_continue_and_restore_chart(client, auth, assistant, monkeypatch)
     assert dates == sorted(set(dates))
 
 
+def test_attachment_is_private_and_restored_without_forwarding_its_bytes(client, auth, assistant):
+    attachment = {
+        "filename": "reporte.xlsx",
+        "content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "content_base64": "UEsDBA==",
+    }
+    assistant.return_value = chat.ChatResult(reply="Reporte listo", charts=[], tools_used=[], attachment=attachment)
+    owner = auth("attachment-owner")
+    created = client.post("/chat", headers=owner, json=payload("Genera un Excel"))
+    assert created.status_code == 200
+    assert created.json()["attachment"] == attachment
+    conversation_id = created.json()["conversation_id"]
+
+    route = f"/conversations/{conversation_id}"
+    history = client.get(route, headers=owner)
+    assert history.status_code == 200
+    assert history.json()["messages"][0]["attachment"] is None
+    assert history.json()["messages"][1]["attachment"] == attachment
+    assert client.get(route, headers=auth("attachment-other")).status_code == 404
+
+    assistant.return_value = chat.ChatResult(reply="De acuerdo", charts=[], tools_used=[])
+    continued = client.post("/chat", headers=owner, json=payload("Gracias", conversation_id))
+    assert continued.status_code == 200
+    assert assistant.await_args.args[0] == [
+        {"role": "user", "content": "Genera un Excel"},
+        {"role": "assistant", "content": "Reporte listo"},
+        {"role": "user", "content": "Gracias"},
+    ]
+
+
 def test_isolation_identical_not_found_and_cascade(client, auth, assistant):
     owner = auth("history-alice")
     other = auth("history-bob")

@@ -1,7 +1,12 @@
 """Pruebas con el servidor REAL (uvicorn en un hilo): herramientas MCP y flujo del chat."""
 import asyncio
+import base64
+from io import BytesIO
 from types import SimpleNamespace
 
+import pytest
+from docx import Document
+from openpyxl import load_workbook
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
 
@@ -70,3 +75,40 @@ def test_flujo_del_chat_con_mcp(make_token, live_server):
     assert result.charts == []
     assert result.tools_used == ["get_user_profile"]
     assert llm.calls == 2
+
+
+
+@pytest.mark.parametrize("file_format", ["docx", "xlsx"])
+def test_chat_generates_office_attachment(make_token, live_server, file_format):
+    async def create(**kwargs):
+        previous = kwargs["messages"][-1]["content"]
+        if isinstance(previous, str):
+            assert any(tool["name"] == "generar_documento" for tool in kwargs["tools"])
+            payload = {"format": file_format, "title": "Resumen del campus"}
+            if file_format == "docx":
+                payload["paragraphs"] = ["Primera sección"]
+            else:
+                payload["rows"] = [["Nombre", "Total"], ["=1+1", 12]]
+            block = SimpleNamespace(type="tool_use", id="tu_doc", name="generar_documento", input=payload)
+            return SimpleNamespace(stop_reason="tool_use", content=[block])
+        assert previous == [
+            {"type": "tool_result", "tool_use_id": "tu_doc", "content": "Archivo adjuntado correctamente.",
+             "is_error": False}
+        ]
+        return SimpleNamespace(stop_reason="end_turn", content=[])
+
+    token = make_token(sub="chat-doc", email="chat-doc@campus.test")
+    llm = SimpleNamespace(messages=SimpleNamespace(create=create))
+    result = asyncio.run(
+        run_chat([{"role": "user", "content": f"Genera un {file_format}"}], f"Bearer {token}", llm=llm, url=live_server)
+    )
+    assert result.reply == "Tu archivo está listo."
+    assert result.attachment.filename.endswith(f".{file_format}")
+    file = BytesIO(base64.b64decode(result.attachment.content_base64))
+    if file_format == "docx":
+        assert [paragraph.text for paragraph in Document(file).paragraphs] == ["Resumen del campus", "Primera sección"]
+    else:
+        workbook = load_workbook(file)
+        assert workbook.active["A2"].value == "=1+1"
+        assert workbook.active["A2"].data_type == "s"
+        assert workbook.active["B2"].value == 12

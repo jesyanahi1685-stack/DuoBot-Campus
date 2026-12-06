@@ -8,10 +8,19 @@ import SplitText from "./SplitText";
 import ThoughtLine from "./ThoughtLine";
 import { API_URL } from "@/lib/config";
 import { requestChat } from "@/lib/chat-request";
-import { parseCharts, parseQuota, quotaExceededMessage, type ChartSpec } from "@/lib/chart-spec";
+import { parseCharts, parseQuota, quotaExceededMessage } from "@/lib/chart-spec";
 import ChartView from "./ChartView";
 import HistoryPanel from "./HistoryPanel";
-import { getHistory, parseConversation, quotaFromError, requiresPremium, type QuotaDisplay } from "@/lib/history";
+import {
+  downloadChatAttachment,
+  getHistory,
+  parseChatAttachment,
+  parseConversation,
+  quotaFromError,
+  requiresPremium,
+  type HistoryMessage,
+  type QuotaDisplay,
+} from "@/lib/history";
 import { createPortal } from "react-dom";
 
 const MAX_QUESTION_LENGTH = 4000;
@@ -33,7 +42,7 @@ const examples = [
 
 const greeting = "Hola, ¿En qué puedo ayudarte?";
 
-type Msg = { role: "user" | "assistant"; content: string; charts?: ChartSpec[] };
+type Msg = HistoryMessage;
 type Align = "left" | "right" | "center" | undefined;
 type Block =
   | { type: "code"; text: string }
@@ -402,11 +411,12 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
       const charts = parseCharts(data.charts);
       const needsPremium = requiresPremium(data);
       setPremiumNeeded(needsPremium);
-      if (typeof data.reply !== "string" || (!data.reply.trim() && !charts.length && !needsPremium)) {
+      const attachment = parseChatAttachment(data.attachment);
+      if (typeof data.reply !== "string" || (!data.reply.trim() && !charts.length && !attachment && !needsPremium)) {
         throw new Error("DuoBot no devolvió una respuesta. Puedes volver a enviar tu pregunta.");
       }
       setConversationId(typeof data.conversation_id === "string" ? data.conversation_id : null);
-      setMessages([...next, { role: "assistant", content: data.reply, charts }]);
+      setMessages([...next, { role: "assistant", content: data.reply, charts, attachment }]);
       setAttachments([]);
       setAttachmentError(null);
       setHistoryRevision(n => n + 1);
@@ -487,6 +497,19 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
                   <>
                     <AssistantMessage content={message.content} />
                     {message.charts?.map((chart, chartIndex) => <ChartView key={chartIndex} chart={chart} />)}
+                    {message.attachment && (
+                      <div className="campus-chat-download">
+                        <button
+                          className="campus-button campus-button-secondary"
+                          type="button"
+                          onClick={() => {
+                            if (message.attachment) downloadChatAttachment(message.attachment);
+                          }}
+                        >
+                          Descargar {message.attachment.filename}
+                        </button>
+                      </div>
+                    )}
                   </>
                 ) : (
                   <div className="campus-message-content"><p>{message.content}</p></div>

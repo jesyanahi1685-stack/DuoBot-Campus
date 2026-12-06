@@ -14,8 +14,11 @@ from uuid import UUID
 from anthropic import AsyncAnthropic
 from mcp import ClientSession
 from mcp.client.streamable_http import streamablehttp_client
+from openpyxl.utils.exceptions import IllegalCharacterError
 from pydantic import BaseModel, Field, ValidationError, model_validator
+from starlette.concurrency import run_in_threadpool
 
+from app.chat_documents import ChatAttachment, DOCUMENT_TOOL, DOCUMENT_TOOL_NAME, build_attachment
 from app.charts import ChartSpec
 from app.config import settings
 from app.quota import ChatQuota
@@ -23,7 +26,9 @@ from app.quota import ChatQuota
 SYSTEM_PROMPT = (
     "Eres DuoBot Estudiantes, un asistente del campus. Responde siempre en espanol, de forma breve y clara. "
     "Para datos de la cuenta, planes o analisis usa las herramientas disponibles; no inventes datos. "
-    "Si una herramienta falla o el usuario no tiene permiso, explicalo con sencillez."
+    "Si una herramienta falla o el usuario no tiene permiso, explicalo con sencillez. "
+    "Cuando el usuario pida un archivo Word o Excel, usa generar_documento después de obtener los datos necesarios. "
+    "Solo confirma la entrega si la herramienta tuvo éxito. No pegues el contenido completo del archivo en la respuesta."
 )
 MAX_TURNS = 5
 log = logging.getLogger(__name__)
@@ -34,6 +39,7 @@ class ChatResult(BaseModel):
     charts: list[ChartSpec]
     tools_used: list[str]
     premium_required: bool = False
+    attachment: ChatAttachment | None = None
 
 
 class ChatResponse(ChatResult):
@@ -111,6 +117,7 @@ def _premium_tool_error(result) -> bool:
 
 async def run_chat(messages: list[dict], authorization: str, llm=None, url: str | None = None) -> ChatResult:
     charts: list[ChartSpec] = []
+    attachment = None
     tools_used: dict[str, None] = {}
     premium_required = False
     llm = llm or AsyncAnthropic(api_key=settings.anthropic_api_key)
@@ -125,6 +132,7 @@ async def run_chat(messages: list[dict], authorization: str, llm=None, url: str 
                 {"name": t.name, "description": t.description or "", "input_schema": t.inputSchema}
                 for t in (await session.list_tools()).tools
             ]
+            tools.append(DOCUMENT_TOOL)
             convo = list(messages)
             for _ in range(MAX_TURNS):
                 resp = await llm.messages.create(
@@ -136,7 +144,9 @@ async def run_chat(messages: list[dict], authorization: str, llm=None, url: str 
                 )
                 if resp.stop_reason != "tool_use":
                     return ChatResult(
-                        reply="".join(b.text for b in resp.content if b.type == "text"),
+                        reply="".join(b.text for b in resp.content if b.type == "text")
+                        or ("Tu archivo está listo." if attachment else ""),
+                        attachment=attachment,
                         charts=charts,
                         tools_used=list(tools_used),
                         premium_required=premium_required,
@@ -145,6 +155,20 @@ async def run_chat(messages: list[dict], authorization: str, llm=None, url: str 
                 results = []
                 for b in resp.content:
                     if b.type != "tool_use":
+                        continue
+                    if b.name == DOCUMENT_TOOL_NAME:
+                        try:
+                            if attachment is not None:
+                                raise ValueError("Ya existe un adjunto para esta respuesta.")
+                            attachment = await run_in_threadpool(build_attachment, b.input)
+                            text = "Archivo adjuntado correctamente."
+                            is_error = False
+                        except (ValueError, IllegalCharacterError):
+                            text = "No se pudo adjuntar el archivo. Solo se admite un adjunto válido por respuesta."
+                            is_error = True
+                        results.append({
+                            "type": "tool_result", "tool_use_id": b.id, "content": text, "is_error": is_error,
+                        })
                         continue
                     r = await session.call_tool(b.name, b.input)
                     tools_used.setdefault(b.name, None)
@@ -155,7 +179,8 @@ async def run_chat(messages: list[dict], authorization: str, llm=None, url: str 
                     )
                 convo.append({"role": "user", "content": results})
     return ChatResult(
-        reply="No pude completar la consulta. Intenta reformular tu pregunta.",
+        reply="Tu archivo está listo." if attachment else "No pude completar la consulta. Intenta reformular tu pregunta.",
+        attachment=attachment,
         charts=charts,
         tools_used=list(tools_used),
         premium_required=premium_required,
