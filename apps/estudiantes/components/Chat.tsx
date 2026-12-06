@@ -10,9 +10,9 @@ import { API_URL } from "@/lib/config";
 import { requestChat } from "@/lib/chat-request";
 import { parseCharts, parseQuota, quotaExceededMessage } from "@/lib/chart-spec";
 import ChartView from "./ChartView";
+import ChatArtifact from "./ChatArtifact";
 import HistoryPanel from "./HistoryPanel";
 import {
-  downloadChatAttachment,
   getHistory,
   parseChatAttachment,
   parseConversation,
@@ -27,12 +27,15 @@ const MAX_QUESTION_LENGTH = 4000;
 const MAX_ATTACHMENTS = 5;
 const TEXT_FILE = /\.(txt|md|csv|json|tsv)$/i;
 type Attachment = { name: string; text: string };
+const outputFormats = { Word: ".docx", Excel: ".xlsx" } as const;
+type OutputFormat = keyof typeof outputFormats;
 
-function composeMessage(input: string, attachments: Attachment[]) {
-  if (!attachments.length) return input.trim();
-  const question = input.trim() || "Revisa los archivos adjuntos.";
-  const files = attachments.map(({ name, text }) => `Archivo: ${name}\n${text}`);
-  return [question, ...files].join("\n\n");
+function composeMessage(input: string, attachments: Attachment[], outputFormat: OutputFormat | null) {
+  const question = input.trim() || (attachments.length ? "Revisa los archivos adjuntos." : "");
+  if (!question) return "";
+  const blocks = [question, ...attachments.map(({ name, text }) => `Archivo: ${name}\n${text}`)];
+  if (outputFormat) blocks.push(`Entrega el resultado en un archivo ${outputFormat} (${outputFormats[outputFormat]}).`);
+  return blocks.join("\n\n");
 }
 const examples = [
   "¿Cuál es el promedio de Ingeniería Electrónica, cohorte 2025?",
@@ -226,6 +229,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
   const [conversationId, setConversationId] = useState<string | null>(null);
   const activeConversation = useRef<string | null>(null);
   const [input, setInput] = useState("");
+  const [outputFormat, setOutputFormat] = useState<OutputFormat | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -274,7 +278,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
     field.style.height = `${Math.min(field.scrollHeight, 192)}px`;
   }, [input]);
 
-  const payload = composeMessage(input, attachments);
+  const payload = composeMessage(input, attachments, outputFormat);
   const overLimit = payload.length > MAX_QUESTION_LENGTH;
   const nearLimit = payload.length >= MAX_QUESTION_LENGTH - 200;
 
@@ -302,7 +306,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
         setAttachmentError("Selecciona archivos de texto UTF-8 con contenido.");
         return;
       }
-      if (composeMessage("", [...attachments, ...next]).length > MAX_QUESTION_LENGTH) {
+      if (composeMessage("", [...attachments, ...next], outputFormat).length > MAX_QUESTION_LENGTH) {
         setAttachmentError("Los adjuntos exceden los 4000 caracteres disponibles por mensaje.");
         return;
       }
@@ -330,6 +334,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
     setPremiumNeeded(false);
     setMessages([]);
     setInput("");
+    setOutputFormat(null);
     setAttachments([]);
     setAttachmentError(null);
     setError(null);
@@ -356,6 +361,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
       setMessages(restored);
       setConversationId(id);
       setInput("");
+      setOutputFormat(null);
       setAttachments([]);
       setAttachmentError(null);
       setDraftVersion((current) => current + 1);
@@ -376,7 +382,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
   async function send(e: React.FormEvent) {
     e.preventDefault();
     const draft = input;
-    const text = composeMessage(draft, attachments);
+    const text = composeMessage(draft, attachments, outputFormat);
     if (!text || text.length > MAX_QUESTION_LENGTH || pending.current || reading.current) return;
     const controller = new AbortController();
     pending.current = controller;
@@ -417,6 +423,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
       }
       setConversationId(typeof data.conversation_id === "string" ? data.conversation_id : null);
       setMessages([...next, { role: "assistant", content: data.reply, charts, attachment }]);
+      setOutputFormat(null);
       setAttachments([]);
       setAttachmentError(null);
       setHistoryRevision(n => n + 1);
@@ -497,19 +504,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
                   <>
                     <AssistantMessage content={message.content} />
                     {message.charts?.map((chart, chartIndex) => <ChartView key={chartIndex} chart={chart} />)}
-                    {message.attachment && (
-                      <div className="campus-chat-download">
-                        <button
-                          className="campus-button campus-button-secondary"
-                          type="button"
-                          onClick={() => {
-                            if (message.attachment) downloadChatAttachment(message.attachment);
-                          }}
-                        >
-                          Descargar {message.attachment.filename}
-                        </button>
-                      </div>
-                    )}
+                    {message.attachment && <ChatArtifact attachment={message.attachment} />}
                   </>
                 ) : (
                   <div className="campus-message-content"><p>{message.content}</p></div>
@@ -577,10 +572,27 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
             readOnly={busy}
             aria-describedby={nearLimit ? "chat-question-length" : undefined}
             maxLength={MAX_QUESTION_LENGTH}
-            placeholder="Escribe tu consulta…"
+            placeholder={outputFormat ? `¿Qué quieres generar en ${outputFormat}?` : "Escribe tu consulta…"}
             className="campus-composer-input"
           />
         </PromptBar>
+        <div className="campus-composer-formats" role="group" aria-label="Formato de entrega">
+          {(Object.keys(outputFormats) as OutputFormat[]).map((format) => (
+            <button
+              key={format}
+              type="button"
+              className="campus-button campus-button-secondary"
+              aria-pressed={outputFormat === format}
+              disabled={busy}
+              onClick={() => {
+                setOutputFormat((current) => current === format ? null : format);
+                composer.current?.focus();
+              }}
+            >
+              {format}
+            </button>
+          ))}
+        </div>
         {readingFiles && <p className="campus-subtle" role="status">Leyendo archivos…</p>}
         {attachmentError && <p className="campus-notice campus-notice-error" role="alert">{attachmentError}</p>}
         {nearLimit && (

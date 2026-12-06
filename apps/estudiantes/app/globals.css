@@ -361,7 +361,60 @@ body {
 .campus-message:not(.campus-message-user) .campus-message-label { color: var(--accent); }
 .campus-message-content { display: grid; gap: 10px; min-width: 0; overflow-wrap: anywhere; line-height: 1.65; }
 .campus-message-content p { white-space: pre-wrap; }
-.campus-chat-download { margin-block-start: 10px; }
+.campus-chat-download {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  width: fit-content;
+  max-width: 100%;
+  margin-block-start: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.campus-chat-download > p { font-weight: 650; overflow-wrap: anywhere; }
+.campus-artifact-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.campus-artifact-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(calc(100% - 24px), 58rem);
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.campus-artifact-dialog::backdrop { background: #09090bb8; }
+.campus-artifact-panel { min-width: 0; }
+.campus-artifact-header {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px clamp(14px, 3vw, 24px);
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+.campus-artifact-header > div:first-child { min-width: 0; overflow-wrap: anywhere; }
+.campus-artifact-header p { color: var(--muted); font-size: .8125rem; }
+.campus-artifact-header h2 { font-weight: 650; }
+.campus-artifact-close { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; }
+.campus-artifact-close:hover { background: var(--soft); }
+.campus-artifact-body { padding: clamp(14px, 4vw, 32px); overflow-wrap: anywhere; }
+.campus-artifact-body h3 { margin-block-end: 16px; font-size: clamp(1.125rem, 3vw, 1.5rem); font-weight: 650; }
+.campus-artifact-document { display: grid; gap: 12px; max-width: 72ch; line-height: 1.65; white-space: pre-wrap; }
+.campus-artifact-sheet :is(th, td) { border-inline-end: 1px solid var(--line); white-space: pre-wrap; }
+.campus-artifact-sheet tr > :last-child { border-inline-end: 0; }
+.campus-composer-formats { display: flex; flex-wrap: wrap; gap: 6px; padding-block-start: 6px; }
+.campus-composer-formats .campus-button { min-height: 36px; padding-inline: 12px; font-size: .8125rem; }
+.campus-composer-formats .campus-button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .campus-chart {
   --campus-chart-a: var(--accent);
   --campus-chart-b: light-dark(#1D5DB3, #8AB8FF);
