@@ -1,10 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import type { Session } from "@supabase/supabase-js";
 import AuthForm from "@/components/AuthForm";
-import ArtifactsPanel from "@/components/ArtifactsPanel";
 import Billing from "@/components/Billing";
 import Chat from "@/components/Chat";
 import LoginBackdrop from "@/components/LoginBackdrop";
@@ -28,6 +27,7 @@ export default function Home() {
   const [sessionExpired, setSessionExpired] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [artifactsOpen, setArtifactsOpen] = useState(false);
+  const artifactsToggle = useRef<HTMLButtonElement>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quota, setQuota] = useState<QuotaDisplay | null>(null);
   const [notice, setNotice] = useState<{ text: string; tone: "info" | "warning" } | null>(null);
@@ -105,6 +105,11 @@ export default function Home() {
     return signOut();
   };
 
+  function setArtifactsVisible(open: boolean) {
+    setArtifactsOpen(open);
+    if (!open) artifactsToggle.current?.focus();
+  }
+
   return (
     <div className={session ? "campus-shell campus-shell-chat" : "campus-shell campus-shell-login"} data-area={APP.key}>
       {!session && <LoginBackdrop />}
@@ -130,6 +135,7 @@ export default function Home() {
           {session && (
             <button
               type="button"
+              ref={artifactsToggle}
               className="campus-button campus-menu-toggle campus-artifacts-toggle"
               aria-label="Panel de artefactos"
               aria-expanded={artifactsOpen}
@@ -194,26 +200,26 @@ export default function Home() {
             >
               <Billing key={session.user.id} token={session.access_token} plan={me?.plan} />
             </StaggeredMenu>
-            <div className="campus-conversation">
+            <Chat
+              key={session.user.id}
+              token={session.access_token}
+              onUnauthorized={handleExpiredSession}
+              plan={me?.plan}
+              onUpgrade={() => setMenuOpen(true)}
+              onQuotaChange={setQuota}
+              artifactsOpen={artifactsOpen}
+              onArtifactsOpenChange={setArtifactsVisible}
+            >
               {notice && (
                 <div className="campus-checkout-feedback">
                   <p className={`campus-notice campus-notice-${notice.tone}`} role="status">{notice.text}</p>
                 </div>
               )}
-              <Chat
-                key={session.user.id}
-                token={session.access_token}
-                onUnauthorized={handleExpiredSession}
-                plan={me?.plan}
-                onUpgrade={() => setMenuOpen(true)}
-                onQuotaChange={setQuota}
-              />
-            </div>
+            </Chat>
             {showPremiumToast && <SwipeToast title="Tu plan Premium está activo." duration={30_000} />}
             {artifactsOpen && (
-              <div className="campus-menu-backdrop" aria-hidden="true" onClick={() => setArtifactsOpen(false)} />
+              <div className="campus-menu-backdrop" aria-hidden="true" onClick={() => setArtifactsVisible(false)} />
             )}
-            <ArtifactsPanel open={artifactsOpen} />
             {settingsOpen && <SettingsDialog quota={quota} onClose={() => setSettingsOpen(false)} />}
           </div>
         )}

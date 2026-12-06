@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { PlusSignIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import PromptBar from "./PromptBar";
@@ -10,7 +10,8 @@ import { API_URL } from "@/lib/config";
 import { requestChat } from "@/lib/chat-request";
 import { parseCharts, parseQuota, quotaExceededMessage } from "@/lib/chart-spec";
 import ChartView from "./ChartView";
-import ChatArtifact, { ArtifactSidebar } from "./ChatArtifact";
+import ArtifactsPanel from "./ArtifactsPanel";
+import ChatArtifact from "./ChatArtifact";
 import HistoryPanel from "./HistoryPanel";
 import {
   getHistory,
@@ -217,11 +218,24 @@ type ChatProps = {
   plan?: string;
   onUpgrade: () => void;
   onQuotaChange: (quota: QuotaDisplay | null) => void;
+  artifactsOpen: boolean;
+  onArtifactsOpenChange: (open: boolean) => void;
+  children?: ReactNode;
 };
 
-export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaChange }: ChatProps) {
+function conversationArtifacts(messages: Msg[]) {
+  return messages.flatMap(({ attachment }, id) => attachment ? [{ id, attachment }] : []);
+}
+
+type ArtifactTabs = { ids: number[]; activeId: number | null };
+
+const emptyTabs: ArtifactTabs = { ids: [], activeId: null };
+
+export default function Chat({
+  token, onUnauthorized, plan, onUpgrade, onQuotaChange, artifactsOpen, onArtifactsOpenChange, children,
+}: ChatProps) {
   const [messages, setMessages] = useState<Msg[]>([]);
-  const [artifactIndex, setArtifactIndex] = useState<number | null>(null);
+  const [artifactTabs, setArtifactTabs] = useState<ArtifactTabs>(emptyTabs);
   const [copyStatus, setCopyStatus] = useState("");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const activeConversation = useRef<string | null>(null);
@@ -249,7 +263,6 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
 
   useEffect(() => () => pending.current?.abort(), []);
   const composer = useRef<HTMLTextAreaElement>(null);
-  const artifactTrigger = useRef<HTMLElement | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const followConversation = useRef(true);
 
@@ -266,7 +279,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
     if (log.current && followConversation.current) {
       log.current.scrollTop = log.current.scrollHeight;
     }
-  }, [messages, loading]);
+  }, [messages, loading, artifactsOpen]);
 
   useEffect(() => {
     const field = composer.current;
@@ -330,9 +343,8 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
     setConversationId(null);
     setPremiumNeeded(false);
     setMessages([]);
-    setArtifactIndex(null);
+    setArtifactTabs(emptyTabs);
     setCopyStatus("");
-    artifactTrigger.current = null;
     setInput("");
     setAttachments([]);
     setAttachmentError(null);
@@ -358,9 +370,9 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
       if (result.unauthorized) return onUnauthorized();
       const restored = parseConversation(result.data, id, parseCharts);
       setMessages(restored);
-      setArtifactIndex(null);
+      const ids = conversationArtifacts(restored).map(({ id }) => id);
+      setArtifactTabs({ ids, activeId: ids.at(-1) ?? null });
       setCopyStatus("");
-      artifactTrigger.current = null;
       setConversationId(id);
       setInput("");
       setAttachments([]);
@@ -435,11 +447,9 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
       setConversationId(typeof data.conversation_id === "string" ? data.conversation_id : null);
       setMessages([...next, { role: "assistant", content: data.reply, charts, attachment }]);
       if (attachment) {
-        if (artifactIndex !== next.length) artifactTrigger.current = null;
-        setArtifactIndex(next.length);
-      } else if (regenerate && artifactIndex === next.length) {
-        setArtifactIndex(null);
-        artifactTrigger.current = null;
+        openArtifact(next.length);
+      } else if (regenerate) {
+        closeArtifactTab(next.length);
       }
       if (!regenerate) {
         setAttachments([]);
@@ -473,18 +483,28 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
     }
   }
 
-  function closeArtifact() {
-    setArtifactIndex(null);
-    const trigger = artifactTrigger.current;
-    artifactTrigger.current = null;
-    requestAnimationFrame(() => {
-      if (trigger?.isConnected) trigger.focus();
-      else composer.current?.focus();
+  function openArtifact(id: number) {
+    setArtifactTabs((current) => ({
+      ids: current.ids.includes(id) ? current.ids : [...current.ids, id],
+      activeId: id,
+    }));
+    onArtifactsOpenChange(true);
+  }
+
+  function closeArtifactTab(id: number) {
+    setArtifactTabs((current) => {
+      const index = current.ids.indexOf(id);
+      if (index === -1) return current;
+      const ids = current.ids.filter((tab) => tab !== id);
+      return {
+        ids,
+        activeId: current.activeId === id ? ids[index - 1] ?? ids[index] ?? null : current.activeId,
+      };
     });
   }
 
   const busy = loading || historyLoading || readingFiles;
-  const activeArtifact = artifactIndex === null ? undefined : messages[artifactIndex]?.attachment;
+  const artifacts = conversationArtifacts(messages);
   const lastUserMessage = messages.at(-2);
   const canRegenerate = conversationId !== null && lastUserMessage?.role === "user" && messages.at(-1)?.role === "assistant";
   const history = <HistoryPanel token={token} active={conversationId} revision={historyRevision} busy={busy} onSelect={openConversation} onDeleted={(id) => {
@@ -500,8 +520,9 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
         </button>,
         newConversationSlot,
       )}
-    <div className="campus-artifact-layout">
-    <section className="campus-thread campus-artifact-chat" aria-labelledby="chat-title">
+    <div className="campus-conversation">
+    {children}
+    <section className="campus-thread" aria-labelledby="chat-title">
       {messages.length === 0 ? (
         <div className="campus-thread-log">
           <div className="campus-thread-empty">
@@ -552,11 +573,8 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
                     {message.attachment && (
                       <ChatArtifact
                         attachment={message.attachment}
-                        active={artifactIndex === index}
-                        onOpen={() => {
-                          artifactTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-                          setArtifactIndex(index);
-                        }}
+                        active={artifactsOpen && artifactTabs.activeId === index}
+                        onOpen={() => openArtifact(index)}
                       />
                     )}
                     <div className="campus-response-actions">
@@ -671,8 +689,16 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
         )}
       </form>
     </section>
-    {activeArtifact && <ArtifactSidebar attachment={activeArtifact} onClose={closeArtifact} />}
     </div>
+    <ArtifactsPanel
+      open={artifactsOpen}
+      artifacts={artifacts}
+      tabs={artifactTabs.ids}
+      activeId={artifactTabs.activeId}
+      onSelect={openArtifact}
+      onCloseTab={closeArtifactTab}
+      onClosePanel={() => onArtifactsOpenChange(false)}
+    />
     </>
   );
 }
