@@ -437,46 +437,103 @@ body {
   border-radius: 8px;
   color: var(--muted);
 }
-.campus-artifact-layout {
-  position: relative;
+.campus-artifacts-heading {
   display: flex;
-  flex: 1;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
   min-width: 0;
-  min-height: 0;
-}
-.campus-artifact-chat {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-}
-.campus-artifact-sidebar {
-  display: flex;
-  flex: 0 0 54%;
-  flex-direction: column;
-  min-width: 0;
-  min-height: 0;
-  border-inline-start: 1px solid var(--line);
+  padding: 5px 12px 5px 16px;
+  border-block-end: 1px solid var(--line);
   background: var(--surface);
 }
-.campus-artifact-header {
-  display: grid;
+.campus-artifacts-heading h2 { font-size: .9375rem; font-weight: 650; }
+.campus-artifacts-heading-actions { display: flex; gap: 2px; }
+.campus-artifacts-tabs {
+  display: flex;
   flex: none;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 12px 0;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
   border-block-end: 1px solid var(--line);
+  background: var(--canvas);
+  scrollbar-width: thin;
 }
-.campus-artifact-header h2 {
+.campus-artifacts-tab {
+  display: flex;
+  flex: none;
+  align-items: center;
+  width: min(13rem, 67vw);
+  max-width: 85%;
+  border: 1px solid transparent;
+  border-radius: 8px 8px 0 0;
+  color: var(--muted);
+}
+.campus-artifacts-tab[data-active="true"] {
+  border-color: var(--line);
+  border-block-start-color: var(--accent);
+  border-block-end-color: transparent;
+  background: var(--raised);
+  color: var(--ink);
+}
+.campus-artifacts-tab-select {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 40px;
+  padding: 4px 6px 4px 8px;
+  text-align: start;
+}
+.campus-artifacts-tab-select > span:last-child {
   overflow: hidden;
-  padding-inline-start: 4px;
-  font-size: .9375rem;
-  font-weight: 650;
+  font-size: .8125rem;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.campus-artifacts-tab-select .campus-artifact-mark { width: 23px; height: 23px; border-radius: 5px; }
+.campus-artifacts-tab-select .campus-artifact-mark svg { width: 15px; height: 15px; }
+.campus-artifacts-tab-close {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin-inline-end: 4px;
+  border-radius: 5px;
+}
+.campus-artifacts-tab-select:hover,
+.campus-artifacts-tab-close:hover { background: var(--soft); color: var(--ink); }
+.campus-artifacts-tab button:focus-visible { outline-offset: -2px; }
+.campus-artifacts-tabpanel { display: flex; flex: 1; min-width: 0; min-height: 0; }
+.campus-artifacts-tabpanel[hidden] { display: none; }
+.campus-artifacts-empty {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  overflow: auto;
+  padding: 18px 20px;
+}
+.campus-artifacts-empty h3 { color: var(--ink); font-size: .875rem; font-weight: 650; }
+.campus-artifacts-empty p { color: var(--muted); font-size: .875rem; }
+.campus-artifacts-empty ul { display: grid; gap: 6px; }
+.campus-artifacts-empty button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 5px;
+  border-radius: 8px;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+.campus-artifacts-empty button:hover { background: var(--soft); }
+.campus-artifacts-empty .campus-artifact-mark { width: 33px; height: 33px; }
 .campus-artifact-body {
   flex: 1;
   min-height: 0;
@@ -485,6 +542,7 @@ body {
   padding: clamp(12px, 2.8vw, 32px);
   background: var(--canvas);
 }
+.campus-artifact-body:focus-visible { outline-offset: -3px; }
 .campus-artifact-document {
   display: grid;
   align-content: start;
@@ -558,9 +616,8 @@ body {
 .campus-artifact-sheet thead td { z-index: 2; }
 .campus-artifact-sheet tbody tr:first-child td { background: #f6fbf8; font-weight: 650; }
 @media (max-width: 800px) {
-  .campus-artifact-layout:has(.campus-artifact-sidebar) .campus-artifact-chat { visibility: hidden; }
-  .campus-artifact-sidebar { position: absolute; inset: 0; z-index: 1; border-inline-start: 0; }
-  .campus-artifact-sheet-scroll { max-height: 68dvh; }
+  .campus-artifact-sheet-scroll { max-height: 62dvh; }
+  .campus-artifacts-tab-close { width: 36px; height: 36px; }
 }
 .campus-chart {
   --campus-chart-a: var(--accent);

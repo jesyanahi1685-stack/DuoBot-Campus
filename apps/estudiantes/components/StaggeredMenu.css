@@ -60,6 +60,7 @@
 .campus-artifacts {
   position: relative;
   flex: none;
+  width: 54%;
   max-width: max(224px, min(55%, calc(100% - 288px)));
 }
 
@@ -82,14 +83,11 @@
 }
 
 .campus-artifacts-content {
+  display: flex;
+  flex-direction: column;
   height: 100%;
-  overflow: auto;
-  padding: 20px;
-  scrollbar-width: none;
+  min-width: 0;
 }
-
-.campus-artifacts h2 { font-size: .9375rem; font-weight: 650; }
-.campus-artifacts p { margin-top: 8px; font-size: .875rem; color: var(--muted); }
 
 .campus-artifacts-resize {
   position: absolute;
@@ -262,11 +260,13 @@
   .campus-menu-layer,
   .campus-menu-panel { width: 100%; }
   .campus-menu-backdrop { display: block; position: absolute; inset: 0; z-index: 1; background: #0005; }
+  .campus-workspace:has(.campus-artifacts:not([hidden])) > .campus-conversation { visibility: hidden; }
   .campus-workspace[data-menu-open] .campus-artifacts {
     position: absolute;
     inset: 0 0 0 auto;
     z-index: 3;
-    max-width: calc(100% - 24px);
+    width: calc(100% - 16px);
+    max-width: calc(100% - 16px);
   }
 }
 
