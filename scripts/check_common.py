@@ -12,6 +12,7 @@ PACKAGED_CATALOG = Path("app/carreras.json")
 COMMON_FILES = (
     "app/auth.py",
     "app/chat.py",
+    "app/chat_documents.py",
     "app/charts.py",
     "app/conversations.py",
     "app/guards.py",

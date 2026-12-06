@@ -2,7 +2,7 @@ import type { ChartSpec } from "./chart-spec";
 
 export type HistoryItem = { id: string; title: string; updated_at: string; pinned?: boolean };
 type HistoryChanges = { title?: string; pinned?: boolean };
-export type HistoryMessage = { role: "user" | "assistant"; content: string; charts?: ChartSpec[] };
+export type HistoryMessage = { role: "user" | "assistant"; content: string; charts?: ChartSpec[]; attachment?: ChatAttachment };
 export type QuotaDisplay = { limit: number; remaining: number };
 const record = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const count = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
@@ -14,7 +14,7 @@ export function parseConversation(value: unknown, id: string, parseCharts: (valu
   if (!record(value) || value.id !== id || !Array.isArray(value.messages)) throw new Error("La conversación recibida no es válida.");
   return value.messages.map((v): HistoryMessage => {
     if (!record(v) || (v.role !== "user" && v.role !== "assistant") || typeof v.content !== "string") throw new Error("El historial contiene un mensaje no válido.");
-    return { role: v.role, content: v.content, ...(v.role === "assistant" ? { charts: parseCharts(v.charts) } : {}) };
+    return { role: v.role, content: v.content, ...(v.role === "assistant" ? { charts: parseCharts(v.charts), attachment: parseChatAttachment(v.attachment) } : {}) };
   });
 }
 export function quotaFromError(value: unknown): QuotaDisplay | null {
@@ -48,4 +48,38 @@ export async function mutateHistory(url: string, token: string, id: string, chan
   const [item] = parseHistory([await response.json()]);
   if (!item || item.id !== id) throw new Error("La conversación recibida no es válida.");
   return { unauthorized: false as const, item };
+}
+
+const officeFormats = {
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+} as const;
+
+export type ChatAttachment = {
+  filename: string;
+  content_type: string;
+  content_base64: string;
+};
+
+export function parseChatAttachment(value: unknown): ChatAttachment | undefined {
+  if (typeof value !== "object" || value === null) return;
+  const { filename, content_type, content_base64 } = value as Partial<ChatAttachment>;
+  if (typeof filename !== "string" || typeof content_base64 !== "string") return;
+  const extension = filename.match(/^[^/\\]+\.(docx|xlsx)$/i)?.[1]?.toLowerCase();
+  if (extension !== "docx" && extension !== "xlsx") return;
+  if (content_type !== officeFormats[extension] || !content_base64 ||
+      content_base64.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(content_base64)) return;
+  return { filename, content_type, content_base64 };
+}
+
+export function downloadChatAttachment(attachment: ChatAttachment) {
+  const bytes = Uint8Array.from(atob(attachment.content_base64), (char) => char.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: attachment.content_type }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = attachment.filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

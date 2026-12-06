@@ -103,7 +103,12 @@ def admin_ping(_: Profile = Depends(require_role("admin"))):
     return {"ok": True}
 
 
-@app.post("/chat", response_model=ChatResponse, responses={**NOT_FOUND, 429: {"model": QuotaExceeded}})
+@app.post(
+    "/chat",
+    response_model=ChatResponse,
+    response_model_exclude_unset=True,
+    responses={**NOT_FOUND, 429: {"model": QuotaExceeded}},
+)
 async def chat(
     req: ChatRequest,
     authorization: str | None = Header(default=None),
@@ -133,7 +138,8 @@ async def chat(
     conversation_id = await run_in_threadpool(
         save_turn, db, user_id, req.conversation_id, req.messages[0].content, user_message.content, result
     )
-    return ChatResponse(**result.model_dump(), quota=quota, conversation_id=conversation_id)
+    response = result.model_dump(exclude={"attachment"} if result.attachment is None else None)
+    return ChatResponse(**response, quota=quota, conversation_id=conversation_id)
 
 
 # El endpoint MCP queda en /mcp (se monta al final para no tapar las rutas anteriores)

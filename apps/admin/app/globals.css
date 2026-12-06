@@ -271,6 +271,7 @@ body {
 .campus-message:not(.campus-message-user) .campus-message-label { color: var(--accent); }
 .campus-message-content { display: grid; gap: 10px; min-width: 0; overflow-wrap: anywhere; line-height: 1.65; }
 .campus-message-content p { white-space: pre-wrap; }
+.campus-chat-download { margin-block-start: 10px; }
 .campus-chart {
   --campus-chart-a: var(--accent);
   --campus-chart-b: light-dark(#1D5DB3, #8AB8FF);

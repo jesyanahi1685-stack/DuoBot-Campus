@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.charts import ChartSpec
 from app.chat import ChatResult
+from app.chat_documents import ChatAttachment
 from app.db import get_db
 from app.guards import current_http_profile
 from app.models.base import Conversation, Message, Profile
@@ -76,6 +77,7 @@ class StoredMessage(BaseModel):
     content: str
     charts: list[ChartSpec] | None
     tools_used: list[str] | None
+    attachment: ChatAttachment | None = None
     created_at: AwareDatetime
 
     @field_validator("created_at", mode="before")
@@ -221,6 +223,7 @@ def save_turn(
                 content=result.reply,
                 charts=[chart.model_dump(mode="json") for chart in result.charts],
                 tools_used=result.tools_used,
+                attachment=result.attachment.model_dump(mode="json") if result.attachment else None,
                 created_at=ended_at,
             ),
         ]
