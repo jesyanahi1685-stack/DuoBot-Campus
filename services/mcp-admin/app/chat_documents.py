@@ -1,15 +1,20 @@
 """Genera los archivos solicitados dentro de la respuesta autenticada del chat."""
 import base64
+import logging
 from io import BytesIO
 from typing import Literal
 
 from docx import Document
+from docx.shared import Inches
 from openpyxl import Workbook
 from pydantic import BaseModel, ConfigDict, Field
+
+from app.charts import ChartSpec
 
 DOCUMENT_TOOL_NAME = "generar_documento"
 WORD_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 EXCEL_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+log = logging.getLogger(__name__)
 
 
 class ChatAttachment(BaseModel):
@@ -39,7 +44,7 @@ DOCUMENT_TOOL = {
 }
 
 
-def build_attachment(payload: dict) -> ChatAttachment:
+def build_attachment(payload: dict, charts: list[ChartSpec] | None = None) -> ChatAttachment:
     request = DocumentRequest.model_validate(payload)
     title = request.title.strip()
     if not title:
@@ -53,6 +58,18 @@ def build_attachment(payload: dict) -> ChatAttachment:
         document.add_heading(title, level=0)
         for paragraph in request.paragraphs:
             document.add_paragraph(paragraph)
+        if charts:
+            from app.document_charts import render_chart
+
+            for chart in charts[:4]:
+                try:
+                    image = render_chart(chart)
+                except (ArithmeticError, RuntimeError, TypeError, ValueError) as exc:
+                    log.warning("Se omitió una gráfica del archivo Word: %s", type(exc).__name__)
+                    continue
+                if image is not None:
+                    picture = document.add_picture(image, width=Inches(6))
+                    picture._inline.docPr.set("descr", chart.title)
         document.save(target)
         filename = "documento.docx"
         content_type = WORD_MIME

@@ -1,131 +1,177 @@
 "use client";
 
+import Image from "next/image";
 import { useEffect, useId, useRef, useState } from "react";
-import { Cancel01Icon } from "@hugeicons/core-free-icons";
+import { Cancel01Icon, Doc01Icon, Download01Icon, FileSpreadsheetIcon } from "@hugeicons/core-free-icons";
 import { HugeiconsIcon } from "@hugeicons/react";
 import { downloadChatAttachment, type ChatAttachment } from "@/lib/history";
 import { readChatArtifact, type ChatArtifactPreview } from "@/lib/chat-artifact";
 
-type PreviewState = ChatArtifactPreview | "loading" | "error";
+function attachmentFormat(attachment: ChatAttachment) {
+  return attachment.filename.toLowerCase().endsWith(".docx") ? "word" : "excel";
+}
 
-function ArtifactDialog({ attachment, onClose }: { attachment: ChatAttachment; onClose: () => void }) {
-  const dialog = useRef<HTMLDialogElement>(null);
-  const closeButton = useRef<HTMLButtonElement>(null);
-  const titleId = useId();
-  const [preview, setPreview] = useState<PreviewState>("loading");
-
-  useEffect(() => {
-    const element = dialog.current;
-    if (!element) return;
-    let cancelled = false;
-    element.showModal();
-    closeButton.current?.focus();
-    readChatArtifact(attachment).then(
-      (result) => { if (!cancelled) setPreview(result); },
-      () => { if (!cancelled) setPreview("error"); },
-    );
-    return () => {
-      cancelled = true;
-      element.close();
-    };
-  }, [attachment]);
-
-  function close() {
-    dialog.current?.close();
-    onClose();
-  }
-
+function OfficeIcon({ format }: { format: "word" | "excel" }) {
   return (
-    <dialog
-      ref={dialog}
-      className="campus-artifact-dialog"
-      aria-labelledby={titleId}
-      onCancel={(event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        close();
-      }}
-      onClick={(event) => {
-        if (event.target === event.currentTarget) close();
-      }}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") event.stopPropagation();
-      }}
-    >
-      <div className="campus-artifact-panel">
-        <header className="campus-artifact-header">
-          <div>
-            <p>{attachment.filename.toLowerCase().endsWith(".docx") ? "Word" : "Excel"}</p>
-            <h2 id={titleId}>{attachment.filename}</h2>
-          </div>
-          <div className="campus-artifact-actions">
-            <button type="button" className="campus-button campus-button-secondary" onClick={() => downloadChatAttachment(attachment)}>
-              Descargar
-            </button>
-            <button ref={closeButton} type="button" className="campus-artifact-close" onClick={close} aria-label="Cerrar visor">
-              <HugeiconsIcon icon={Cancel01Icon} size={20} aria-hidden="true" />
-            </button>
-          </div>
-        </header>
-        <div className="campus-artifact-body">
-          {preview === "loading" && <p className="campus-subtle" role="status">Preparando vista previa…</p>}
-          {preview === "error" && <p className="campus-notice campus-notice-warning" role="alert">No se pudo abrir la vista previa. Descarga el archivo para consultarlo.</p>}
-          {typeof preview === "object" && (
-            <>
-              <h3>{preview.title}</h3>
-              {preview.format === "docx" ? (
-                <div className="campus-artifact-document">
-                  {preview.paragraphs.map((paragraph, index) => <p key={index}>{paragraph}</p>)}
-                </div>
-              ) : (
-                <div className="campus-table-wrap campus-artifact-sheet" tabIndex={0} role="region" aria-label="Hoja de cálculo">
-                  <table aria-label={preview.title}>
-                    <tbody>
-                      {preview.rows.map((row, rowIndex) => (
-                        <tr key={rowIndex}>
-                          {row.map((cell, colIndex) => rowIndex === 0
-                            ? <th key={colIndex} scope="col">{cell}</th>
-                            : <td key={colIndex}>{cell}</td>)}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-      </div>
-    </dialog>
+    <span className="campus-artifact-mark" data-format={format}>
+      <HugeiconsIcon icon={format === "word" ? Doc01Icon : FileSpreadsheetIcon} size={22} aria-hidden="true" />
+    </span>
   );
 }
 
-export default function ChatArtifact({ attachment }: { attachment: ChatAttachment }) {
-  const [open, setOpen] = useState(false);
-  const filenameId = useId();
+export default function ChatArtifact({ attachment, onOpen, active = false }: {
+  attachment: ChatAttachment;
+  onOpen: (attachment: ChatAttachment) => void;
+  active?: boolean;
+}) {
+  const format = attachmentFormat(attachment);
+  const typeLabel = format === "word" ? "Documento de Word" : "Hoja de Excel";
+
   return (
-    <div className="campus-chat-download">
-      <p id={filenameId}>{attachment.filename}</p>
-      <div className="campus-artifact-actions">
+    <div className="campus-artifact-card" data-active={active}>
+      <button
+        type="button"
+        className="campus-artifact-card-open"
+        aria-label={`Abrir visor de ${attachment.filename}`}
+        title={attachment.filename}
+        aria-current={active || undefined}
+        aria-controls={active ? "campus-artifact-sidebar" : undefined}
+        onClick={() => onOpen(attachment)}
+      >
+        <OfficeIcon format={format} />
+        <span className="campus-artifact-name">
+          <strong>{attachment.filename}</strong>
+          <span>{typeLabel}</span>
+        </span>
+      </button>
+      <button
+        type="button"
+        className="campus-artifact-icon-button"
+        aria-label={`Descargar ${attachment.filename}`}
+        title="Descargar"
+        onClick={() => downloadChatAttachment(attachment)}
+      >
+        <HugeiconsIcon icon={Download01Icon} size={19} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
+
+function columnName(index: number) {
+  let name = "";
+  for (let column = index + 1; column > 0; column = Math.floor((column - 1) / 26)) {
+    name = String.fromCharCode(65 + (column - 1) % 26) + name;
+  }
+  return name;
+}
+
+function Spreadsheet({ title, rows }: Extract<ChatArtifactPreview, { format: "xlsx" }>) {
+  const columns = Math.max(0, ...rows.map((row) => row.length));
+  return (
+    <section className="campus-artifact-workbook" aria-label="Hoja de cálculo">
+      <h3>{title}</h3>
+      <div className="campus-artifact-sheet-scroll" tabIndex={0} role="region" aria-label="Celdas">
+        <table className="campus-artifact-sheet" aria-label={title}>
+          <thead>
+            <tr>
+              <td aria-hidden="true" />
+              {Array.from({ length: columns }, (_, index) => <th key={index} scope="col">{columnName(index)}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row, rowIndex) => (
+              <tr key={rowIndex}>
+                <th scope="row">{rowIndex + 1}</th>
+                {Array.from({ length: columns }, (_, index) => <td key={index}>{row[index]}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+function WordDocument({ title, paragraphs, images }: Extract<ChatArtifactPreview, { format: "docx" }>) {
+  return (
+    <article className="campus-artifact-document">
+      <h3>{title}</h3>
+      {paragraphs.map((paragraph, index) => paragraph.trim() ? <p key={index}>{paragraph}</p> : null)}
+      {images?.map((source, index) => (
+        <Image
+          key={index}
+          src={source}
+          alt={`Imagen ${index + 1} del documento`}
+          width={1000}
+          height={600}
+          unoptimized
+        />
+      ))}
+    </article>
+  );
+}
+
+type PreviewResult = { attachment: ChatAttachment; preview: ChatArtifactPreview | "error" };
+
+export function ArtifactSidebar({ attachment, onClose }: { attachment: ChatAttachment; onClose: () => void }) {
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  const [result, setResult] = useState<PreviewResult | null>(null);
+  const preview = result?.attachment === attachment ? result.preview : "loading";
+
+  useEffect(() => {
+    let cancelled = false;
+    closeButton.current?.focus();
+    readChatArtifact(attachment).then(
+      (value) => { if (!cancelled) setResult({ attachment, preview: value }); },
+      () => { if (!cancelled) setResult({ attachment, preview: "error" }); },
+    );
+    return () => { cancelled = true; };
+  }, [attachment]);
+
+  return (
+    <aside
+      className="campus-artifact-sidebar"
+      id="campus-artifact-sidebar"
+      aria-labelledby={titleId}
+      onKeyDown={(event) => {
+        if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
+        event.stopPropagation();
+        onClose();
+      }}
+    >
+      <header className="campus-artifact-header">
+        <OfficeIcon format={attachmentFormat(attachment)} />
+        <h2 id={titleId} title={attachment.filename}>{attachment.filename}</h2>
         <button
           type="button"
-          className="campus-button campus-button-secondary"
-          aria-haspopup="dialog"
-          aria-describedby={filenameId}
-          onClick={() => setOpen(true)}
-        >
-          Abrir visor
-        </button>
-        <button
-          type="button"
-          className="campus-button campus-button-secondary"
+          className="campus-artifact-icon-button"
+          title="Descargar"
           aria-label={`Descargar ${attachment.filename}`}
           onClick={() => downloadChatAttachment(attachment)}
         >
-          Descargar
+          <HugeiconsIcon icon={Download01Icon} size={20} aria-hidden="true" />
         </button>
+        <button
+          ref={closeButton}
+          type="button"
+          className="campus-artifact-icon-button"
+          title="Cerrar visor"
+          aria-label="Cerrar visor"
+          onClick={onClose}
+        >
+          <HugeiconsIcon icon={Cancel01Icon} size={20} aria-hidden="true" />
+        </button>
+      </header>
+      <div className="campus-artifact-body" aria-busy={preview === "loading"}>
+        {preview === "loading" && <p className="campus-subtle" role="status">Preparando vista previa…</p>}
+        {preview === "error" && (
+          <p className="campus-notice campus-notice-warning" role="alert">No se pudo abrir la vista previa. Descarga el archivo para consultarlo.</p>
+        )}
+        {typeof preview === "object" && (
+          preview.format === "docx" ? <WordDocument {...preview} /> : <Spreadsheet {...preview} />
+        )}
       </div>
-      {open && <ArtifactDialog attachment={attachment} onClose={() => setOpen(false)} />}
-    </div>
+    </aside>
   );
 }

@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from app import chat, main
 from app.charts import ChartSpec
 from app.config import settings
+from app.conversations import load_regeneration, replace_reply, save_turn
 from app.db import SessionLocal
 from app.models.base import Conversation, Message, UsageCounter
 
@@ -154,6 +155,89 @@ def test_attachment_is_private_and_restored_without_forwarding_its_bytes(client,
         {"role": "assistant", "content": "Reporte listo"},
         {"role": "user", "content": "Gracias"},
     ]
+
+
+def test_regenerate_replaces_only_the_last_reply(client, auth, assistant):
+    owner = auth("regen-owner")
+    first = client.post("/chat", headers=owner, json=payload("Primera pregunta")).json()
+    conversation_id = first["conversation_id"]
+    question = "Genera un Excel"
+    attachment = {
+        "filename": "reporte.xlsx",
+        "content_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "content_base64": "UEsDBA==",
+    }
+    assistant.return_value = chat.ChatResult(
+        reply="Archivo listo", charts=[CHART], tools_used=["resumen"], attachment=attachment
+    )
+    assert client.post("/chat", headers=owner, json=payload(question, conversation_id)).status_code == 200
+
+    assistant.return_value = chat.ChatResult(reply="Nueva respuesta", charts=[], tools_used=[])
+    regenerated = client.post("/chat", headers=owner, json={
+        **payload(question, conversation_id, previous=[{"role": "user", "content": "Mensaje falso"}]),
+        "regenerate": True,
+    })
+    assert regenerated.status_code == 200
+    assert regenerated.json()["conversation_id"] == conversation_id
+    assert regenerated.json()["quota"]["used"] == 3
+    assert regenerated.json()["reply"] == "Nueva respuesta"
+    assert "attachment" not in regenerated.json()
+    assert assistant.await_args.args[0] == [
+        {"role": "user", "content": "Primera pregunta"},
+        {"role": "assistant", "content": "Respuesta"},
+        {"role": "user", "content": question},
+    ]
+
+    history = client.get(f"/conversations/{conversation_id}", headers=owner).json()["messages"]
+    assert [entry["content"] for entry in history] == ["Primera pregunta", "Respuesta", question, "Nueva respuesta"]
+    assert history[-1]["attachment"] is None
+    assert history[-1]["charts"] == []
+    assert history[-1]["tools_used"] == []
+
+
+def test_regenerate_requires_an_owned_conversation_and_the_latest_question(client, auth, assistant):
+    owner = auth("regen-private")
+    other = auth("regen-other")
+    conversation_id = client.post("/chat", headers=owner, json=payload("Pregunta vigente")).json()["conversation_id"]
+    assert client.post("/chat", headers=owner, json={**payload("Sin conversación"), "regenerate": True}).status_code == 422
+    restricted = client.post("/chat", headers=other, json={
+        **payload("Pregunta vigente", conversation_id), "regenerate": True,
+    })
+    assert restricted.status_code == 404
+    stale = client.post("/chat", headers=owner, json={
+        **payload("Pregunta anterior", conversation_id), "regenerate": True,
+    })
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "chat_turn_changed"
+    assert assistant.await_count == 1
+
+
+@pytest.mark.parametrize("competing_reply", ["append", "replace"])
+def test_regenerate_preserves_a_competing_write(client, auth, assistant, competing_reply):
+    user_id = f"regen-race-{competing_reply}"
+    owner = auth(user_id)
+    question = "Pregunta inicial"
+    conversation_id = client.post("/chat", headers=owner, json=payload(question)).json()["conversation_id"]
+
+    async def answer(*_):
+        winner = chat.ChatResult(reply="Respuesta concurrente", charts=[], tools_used=[])
+        with SessionLocal() as db:
+            if competing_reply == "append":
+                save_turn(db, user_id, UUID(conversation_id), question, "Pregunta nueva", winner)
+            else:
+                snapshot = load_regeneration(db, user_id, UUID(conversation_id), question)
+                replace_reply(db, user_id, snapshot, winner)
+        return chat.ChatResult(reply="Respuesta obsoleta", charts=[], tools_used=[])
+
+    assistant.side_effect = answer
+    regenerated = client.post("/chat", headers=owner, json={
+        **payload(question, conversation_id), "regenerate": True,
+    })
+    assert regenerated.status_code == 409
+    assert regenerated.json()["code"] == "chat_turn_changed"
+    history = client.get(f"/conversations/{conversation_id}", headers=owner).json()["messages"]
+    expected = [question, "Respuesta", "Pregunta nueva"] if competing_reply == "append" else [question]
+    assert [entry["content"] for entry in history] == expected + ["Respuesta concurrente"]
 
 
 def test_isolation_identical_not_found_and_cascade(client, auth, assistant):

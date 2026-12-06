@@ -220,6 +220,13 @@ Claude. La conversación nueva y el par de mensajes se guardan en una sola
 transacción cuando Claude responde. Si Claude falla, el historial conserva su
 estado anterior y la cuota ya consumida se mantiene.
 
+Para regenerar la última respuesta, envía `regenerate: true`,
+`conversation_id` y la última pregunta del usuario. El servidor comprueba la
+pregunta y usa el historial guardado hasta ese punto. La respuesta, sus gráficas
+y el archivo adjunto se reemplazan en el mismo turno y se aplica la cuota de
+una consulta. Si el último turno cambió, la API devuelve HTTP 409 con
+`code: "chat_turn_changed"`.
+
 - `GET /conversations` devuelve hasta 50 elementos `{id, title, updated_at}`
   del usuario, del más reciente al más antiguo.
 - `GET /conversations/{id}` devuelve `{id, title, messages}`. Los mensajes
