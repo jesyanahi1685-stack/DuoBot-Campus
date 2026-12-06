@@ -1,7 +1,7 @@
 import type { ChatAttachment } from "./history";
 
 export type ChatArtifactPreview =
-  | { format: "docx"; title: string; paragraphs: string[] }
+  | { format: "docx"; title: string; paragraphs: string[]; images: string[] }
   | { format: "xlsx"; title: string; rows: (string | null)[][] };
 
 const word = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
@@ -10,6 +10,8 @@ const metadata = "http://purl.org/dc/elements/1.1/";
 const maxXmlSize = 2 * 1024 * 1024;
 const maxRows = 500;
 const maxColumns = 40;
+const chartPath = /^word\/media\/image[1-4]\.png$/;
+const maxChartSize = 512 * 1024;
 
 function readXml(bytes: Uint8Array | undefined) {
   if (!bytes) throw new Error("Falta el contenido del archivo.");
@@ -20,7 +22,7 @@ function readXml(bytes: Uint8Array | undefined) {
   return document;
 }
 
-function wordPreview(document: Document, filename: string): ChatArtifactPreview {
+function wordPreview(document: Document, filename: string, files: Record<string, Uint8Array>): ChatArtifactPreview {
   const body = document.getElementsByTagNameNS(word, "body")[0];
   if (!body) throw new Error("No se encontró el documento de Word.");
   const paragraphs = Array.from(body.getElementsByTagNameNS(word, "p"), (paragraph) =>
@@ -31,7 +33,16 @@ function wordPreview(document: Document, filename: string): ChatArtifactPreview 
       return "";
     }).join(""),
   );
-  return { format: "docx", title: paragraphs.shift() || filename, paragraphs };
+  const images = Object.keys(files).filter((path) => chartPath.test(path)).sort().flatMap((path) => {
+    const bytes = files[path];
+    if (bytes[0] !== 137 || bytes[1] !== 80 || bytes[2] !== 78 || bytes[3] !== 71) return [];
+    let binary = "";
+    for (let offset = 0; offset < bytes.length; offset += 8192) {
+      binary += String.fromCharCode(...bytes.subarray(offset, offset + 8192));
+    }
+    return [`data:image/png;base64,${btoa(binary)}`];
+  });
+  return { format: "docx", title: paragraphs.shift() || filename, paragraphs, images };
 }
 
 function sheetPreview(document: Document, title: string): ChatArtifactPreview {
@@ -77,11 +88,14 @@ export async function readChatArtifact(attachment: ChatAttachment): Promise<Chat
   const { unzipSync } = await import("fflate");
   const bytes = Uint8Array.from(atob(attachment.content_base64), (character) => character.charCodeAt(0));
   const files = unzipSync(bytes, {
-    filter: (file) => (file.name === contentPath || (!isWord && file.name === metadataPath))
-      && file.originalSize <= maxXmlSize && file.size <= maxXmlSize,
+    filter: (file) => {
+      if (isWord && chartPath.test(file.name)) return file.originalSize <= maxChartSize && file.size <= maxChartSize;
+      return (file.name === contentPath || (!isWord && file.name === metadataPath))
+        && file.originalSize <= maxXmlSize && file.size <= maxXmlSize;
+    },
   });
   const document = readXml(files[contentPath]);
-  if (isWord) return wordPreview(document, attachment.filename);
+  if (isWord) return wordPreview(document, attachment.filename, files);
   const title = files[metadataPath]
     ? readXml(files[metadataPath]).getElementsByTagNameNS(metadata, "title")[0]?.textContent
     : null;

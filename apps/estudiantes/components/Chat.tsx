@@ -10,7 +10,7 @@ import { API_URL } from "@/lib/config";
 import { requestChat } from "@/lib/chat-request";
 import { parseCharts, parseQuota, quotaExceededMessage } from "@/lib/chart-spec";
 import ChartView from "./ChartView";
-import ChatArtifact from "./ChatArtifact";
+import ChatArtifact, { ArtifactSidebar } from "./ChatArtifact";
 import HistoryPanel from "./HistoryPanel";
 import {
   getHistory,
@@ -27,15 +27,10 @@ const MAX_QUESTION_LENGTH = 4000;
 const MAX_ATTACHMENTS = 5;
 const TEXT_FILE = /\.(txt|md|csv|json|tsv)$/i;
 type Attachment = { name: string; text: string };
-const outputFormats = { Word: ".docx", Excel: ".xlsx" } as const;
-type OutputFormat = keyof typeof outputFormats;
-
-function composeMessage(input: string, attachments: Attachment[], outputFormat: OutputFormat | null) {
+function composeMessage(input: string, attachments: Attachment[]) {
   const question = input.trim() || (attachments.length ? "Revisa los archivos adjuntos." : "");
   if (!question) return "";
-  const blocks = [question, ...attachments.map(({ name, text }) => `Archivo: ${name}\n${text}`)];
-  if (outputFormat) blocks.push(`Entrega el resultado en un archivo ${outputFormat} (${outputFormats[outputFormat]}).`);
-  return blocks.join("\n\n");
+  return [question, ...attachments.map(({ name, text }) => `Archivo: ${name}\n${text}`)].join("\n\n");
 }
 const examples = [
   "¿Cuál es el promedio de Ingeniería Electrónica, cohorte 2025?",
@@ -226,10 +221,11 @@ type ChatProps = {
 
 export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaChange }: ChatProps) {
   const [messages, setMessages] = useState<Msg[]>([]);
+  const [artifactIndex, setArtifactIndex] = useState<number | null>(null);
+  const [copyStatus, setCopyStatus] = useState("");
   const [conversationId, setConversationId] = useState<string | null>(null);
   const activeConversation = useRef<string | null>(null);
   const [input, setInput] = useState("");
-  const [outputFormat, setOutputFormat] = useState<OutputFormat | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [attachments, setAttachments] = useState<Attachment[]>([]);
@@ -253,6 +249,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
 
   useEffect(() => () => pending.current?.abort(), []);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const artifactTrigger = useRef<HTMLElement | null>(null);
   const log = useRef<HTMLDivElement>(null);
   const followConversation = useRef(true);
 
@@ -278,7 +275,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
     field.style.height = `${Math.min(field.scrollHeight, 192)}px`;
   }, [input]);
 
-  const payload = composeMessage(input, attachments, outputFormat);
+  const payload = composeMessage(input, attachments);
   const overLimit = payload.length > MAX_QUESTION_LENGTH;
   const nearLimit = payload.length >= MAX_QUESTION_LENGTH - 200;
 
@@ -306,7 +303,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
         setAttachmentError("Selecciona archivos de texto UTF-8 con contenido.");
         return;
       }
-      if (composeMessage("", [...attachments, ...next], outputFormat).length > MAX_QUESTION_LENGTH) {
+      if (composeMessage("", [...attachments, ...next]).length > MAX_QUESTION_LENGTH) {
         setAttachmentError("Los adjuntos exceden los 4000 caracteres disponibles por mensaje.");
         return;
       }
@@ -333,8 +330,10 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
     setConversationId(null);
     setPremiumNeeded(false);
     setMessages([]);
+    setArtifactIndex(null);
+    setCopyStatus("");
+    artifactTrigger.current = null;
     setInput("");
-    setOutputFormat(null);
     setAttachments([]);
     setAttachmentError(null);
     setError(null);
@@ -359,9 +358,11 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
       if (result.unauthorized) return onUnauthorized();
       const restored = parseConversation(result.data, id, parseCharts);
       setMessages(restored);
+      setArtifactIndex(null);
+      setCopyStatus("");
+      artifactTrigger.current = null;
       setConversationId(id);
       setInput("");
-      setOutputFormat(null);
       setAttachments([]);
       setAttachmentError(null);
       setDraftVersion((current) => current + 1);
@@ -381,21 +382,28 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
 
   async function send(e: React.FormEvent) {
     e.preventDefault();
-    const draft = input;
-    const text = composeMessage(draft, attachments, outputFormat);
+    await submitTurn(composeMessage(input, attachments));
+  }
+
+  async function submitTurn(text: string, regenerate = false) {
     if (!text || text.length > MAX_QUESTION_LENGTH || pending.current || reading.current) return;
+    const draft = input;
     const controller = new AbortController();
     pending.current = controller;
-    const next: Msg[] = [...messages, { role: "user", content: text }];
+    const next: Msg[] = regenerate ? messages.slice(0, -1) : [...messages, { role: "user", content: text }];
     followConversation.current = true;
-    setMessages(next);
-    setInput("");
+    if (!regenerate) {
+      setMessages(next);
+      setInput("");
+    }
     setError(null);
+    setCopyStatus("");
     setPremiumNeeded(false);
     setLoading(true);
     try {
       const { response: res, data } = await requestChat(
-        `${API_URL}/chat`, token, text, conversationId, controller.signal, () => { setConversationId(null); setHistoryRevision(n => n + 1); },
+        `${API_URL}/chat`, token, text, conversationId, controller.signal,
+        () => { setConversationId(null); setHistoryRevision(n => n + 1); }, regenerate,
       );
       if (controller.signal.aborted) return;
       if (res.status === 401) return onUnauthorized();
@@ -410,6 +418,9 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
           throw new Error(plan === "premium" ? "Alcanzaste tu límite diario. Se restablece a medianoche (hora de Monterrey)." : quotaExceededMessage(data.limit));
         }
         if (res.status === 429) throw new Error("Espera un momento antes de volver a enviar la pregunta.");
+        if (regenerate && (res.status === 404 || res.status === 409)) {
+          throw new Error(typeof data.message === "string" ? data.message : "La conversación cambió. Vuelve a abrirla desde el historial.");
+        }
         if (res.status >= 500) throw new Error("DuoBot no está disponible en este momento. Inténtalo de nuevo más tarde.");
         throw new Error(typeof data.detail === "string" ? data.detail : "No pudimos obtener una respuesta.");
       }
@@ -423,16 +434,26 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
       }
       setConversationId(typeof data.conversation_id === "string" ? data.conversation_id : null);
       setMessages([...next, { role: "assistant", content: data.reply, charts, attachment }]);
-      setOutputFormat(null);
-      setAttachments([]);
-      setAttachmentError(null);
+      if (attachment) {
+        if (artifactIndex !== next.length) artifactTrigger.current = null;
+        setArtifactIndex(next.length);
+      } else if (regenerate && artifactIndex === next.length) {
+        setArtifactIndex(null);
+        artifactTrigger.current = null;
+      }
+      if (!regenerate) {
+        setAttachments([]);
+        setAttachmentError(null);
+      }
       setHistoryRevision(n => n + 1);
     } catch (err) {
       if (controller.signal.aborted) return;
       if (err instanceof TypeError) onQuotaChange(null);
-      setMessages(messages);
-      setInput(draft);
-      composer.current?.focus();
+      if (!regenerate) {
+        setMessages(messages);
+        setInput(draft);
+        composer.current?.focus();
+      }
       setError(err instanceof Error && !(err instanceof TypeError) ? err.message : "No pudimos conectar. Vuelve a intentarlo.");
     } finally {
       if (pending.current === controller) {
@@ -442,7 +463,30 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
     }
   }
 
+  async function copyResponse(content: string) {
+    setCopyStatus("");
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopyStatus("Respuesta copiada.");
+    } catch {
+      setCopyStatus("No se pudo copiar la respuesta.");
+    }
+  }
+
+  function closeArtifact() {
+    setArtifactIndex(null);
+    const trigger = artifactTrigger.current;
+    artifactTrigger.current = null;
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected) trigger.focus();
+      else composer.current?.focus();
+    });
+  }
+
   const busy = loading || historyLoading || readingFiles;
+  const activeArtifact = artifactIndex === null ? undefined : messages[artifactIndex]?.attachment;
+  const lastUserMessage = messages.at(-2);
+  const canRegenerate = conversationId !== null && lastUserMessage?.role === "user" && messages.at(-1)?.role === "assistant";
   const history = <HistoryPanel token={token} active={conversationId} revision={historyRevision} busy={busy} onSelect={openConversation} onDeleted={(id) => {
     if (id === activeConversation.current) resetConversation();
   }} onUnauthorized={onUnauthorized} />;
@@ -456,7 +500,8 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
         </button>,
         newConversationSlot,
       )}
-    <section className="campus-thread" aria-labelledby="chat-title">
+    <div className="campus-artifact-layout">
+    <section className="campus-thread campus-artifact-chat" aria-labelledby="chat-title">
       {messages.length === 0 ? (
         <div className="campus-thread-log">
           <div className="campus-thread-empty">
@@ -504,7 +549,47 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
                   <>
                     <AssistantMessage content={message.content} />
                     {message.charts?.map((chart, chartIndex) => <ChartView key={chartIndex} chart={chart} />)}
-                    {message.attachment && <ChatArtifact attachment={message.attachment} />}
+                    {message.attachment && (
+                      <ChatArtifact
+                        attachment={message.attachment}
+                        active={artifactIndex === index}
+                        onOpen={() => {
+                          artifactTrigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+                          setArtifactIndex(index);
+                        }}
+                      />
+                    )}
+                    <div className="campus-response-actions">
+                      {message.content.trim() && (
+                        <button
+                          type="button"
+                          className="campus-response-action"
+                          aria-label="Copiar respuesta"
+                          title="Copiar respuesta"
+                          onClick={() => void copyResponse(message.content)}
+                        >
+                          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                            <rect x="8" y="8" width="12" height="12" rx="2" />
+                            <path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2" />
+                          </svg>
+                        </button>
+                      )}
+                      {canRegenerate && index === messages.length - 1 && (
+                        <button
+                          type="button"
+                          className="campus-response-action"
+                          aria-label="Regenerar respuesta"
+                          title="Regenerar respuesta"
+                          disabled={busy}
+                          onClick={() => void submitTurn(lastUserMessage.content, true)}
+                        >
+                          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                            <path d="M20 7v5h-5M4 17v-5h5" />
+                            <path d="M4.7 8.4A8 8 0 0 1 18 5.7l2 2.3M4 16l2 2.3a8 8 0 0 0 13.3-2.7" />
+                          </svg>
+                        </button>
+                      )}
+                    </div>
                   </>
                 ) : (
                   <div className="campus-message-content"><p>{message.content}</p></div>
@@ -515,6 +600,7 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
         </>
       )}
       <div className="campus-thread-feedback">
+        <p className="sr-only" role="status">{copyStatus}</p>
         <div role="status">
           {loading && (
             <ThoughtLine />
@@ -572,27 +658,10 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
             readOnly={busy}
             aria-describedby={nearLimit ? "chat-question-length" : undefined}
             maxLength={MAX_QUESTION_LENGTH}
-            placeholder={outputFormat ? `¿Qué quieres generar en ${outputFormat}?` : "Escribe tu consulta…"}
+            placeholder="Escribe tu consulta…"
             className="campus-composer-input"
           />
         </PromptBar>
-        <div className="campus-composer-formats" role="group" aria-label="Formato de entrega">
-          {(Object.keys(outputFormats) as OutputFormat[]).map((format) => (
-            <button
-              key={format}
-              type="button"
-              className="campus-button campus-button-secondary"
-              aria-pressed={outputFormat === format}
-              disabled={busy}
-              onClick={() => {
-                setOutputFormat((current) => current === format ? null : format);
-                composer.current?.focus();
-              }}
-            >
-              {format}
-            </button>
-          ))}
-        </div>
         {readingFiles && <p className="campus-subtle" role="status">Leyendo archivos…</p>}
         {attachmentError && <p className="campus-notice campus-notice-error" role="alert">{attachmentError}</p>}
         {nearLimit && (
@@ -602,6 +671,8 @@ export default function Chat({ token, onUnauthorized, plan, onUpgrade, onQuotaCh
         )}
       </form>
     </section>
+    {activeArtifact && <ArtifactSidebar attachment={activeArtifact} onClose={closeArtifact} />}
+    </div>
     </>
   );
 }

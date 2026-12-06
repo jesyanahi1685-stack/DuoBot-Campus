@@ -1,4 +1,5 @@
 """Historial privado y persistencia de los turnos del chat."""
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -35,6 +36,19 @@ NOT_FOUND = {404: {"model": ConversationError}}
 
 async def conversation_not_found(_: Request, __: ConversationNotFound) -> JSONResponse:
     return JSONResponse(status_code=404, content=ConversationError().model_dump())
+
+
+class RegenerationConflict(Exception):
+    """Cambió el último turno mientras se regeneraba su respuesta."""
+
+
+class RegenerationError(BaseModel):
+    code: Literal["chat_turn_changed"] = "chat_turn_changed"
+    message: str = "El último turno cambió. Vuelve a cargar la conversación e inténtalo de nuevo."
+
+
+async def regeneration_conflict(_: Request, __: RegenerationConflict) -> JSONResponse:
+    return JSONResponse(status_code=409, content=RegenerationError().model_dump())
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -184,6 +198,85 @@ def load_context(db: Session, user_id: str, conversation_id: UUID) -> list[dict[
     return [{"role": role, "content": content} for role, content in reversed(recent)]
 
 
+@dataclass(frozen=True)
+class Regeneration:
+    conversation_id: UUID
+    assistant_id: UUID
+    assistant_created_at: datetime
+    messages: list[dict[str, str]]
+
+
+def load_regeneration(
+    db: Session, user_id: str, conversation_id: UUID, expected_question: str
+) -> Regeneration:
+    _owned_conversation(db, user_id, conversation_id)
+    recent = db.execute(
+        select(Message.id, Message.created_at, Message.role, Message.content)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(CONTEXT_MESSAGES + 2)
+    ).all()
+    db.rollback()
+    if len(recent) < 2 or recent[0].role != "assistant" or recent[1].role != "user":
+        raise RegenerationConflict
+    if recent[1].content != expected_question:
+        raise RegenerationConflict
+
+    latest = recent[0]
+    return Regeneration(
+        conversation_id=conversation_id,
+        assistant_id=latest.id,
+        assistant_created_at=latest.created_at,
+        messages=[{"role": row.role, "content": row.content} for row in reversed(recent[1:])],
+    )
+
+
+def _lock_conversation(db: Session, user_id: str, conversation_id: UUID) -> Conversation:
+    # Bloquea la escritura de turnos y la eliminación, también en SQLite.
+    conversation = db.scalar(
+        update(Conversation)
+        .where(Conversation.id == conversation_id, Conversation.user_id == user_id)
+        .values(updated_at=Conversation.updated_at)
+        .returning(Conversation)
+    )
+    if conversation is None:
+        raise ConversationNotFound
+    return conversation
+
+
+def _assistant_fields(result: ChatResult) -> dict:
+    return {
+        "content": result.reply,
+        "charts": [chart.model_dump(mode="json") for chart in result.charts],
+        "tools_used": result.tools_used,
+        "attachment": result.attachment.model_dump(mode="json") if result.attachment else None,
+    }
+
+
+def replace_reply(db: Session, user_id: str, regeneration: Regeneration, result: ChatResult) -> UUID:
+    conversation_id = regeneration.conversation_id
+    conversation = _lock_conversation(db, user_id, conversation_id)
+    latest = db.execute(
+        select(Message.id, Message.created_at)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at.desc(), Message.id.desc())
+        .limit(1)
+    ).one_or_none()
+    if latest is None or latest.id != regeneration.assistant_id or latest.created_at != regeneration.assistant_created_at:
+        db.rollback()
+        raise RegenerationConflict
+
+    answered_at = max(datetime.now(timezone.utc), _as_utc(conversation.updated_at) + timedelta(microseconds=1))
+    db.execute(
+        update(Message)
+        .where(Message.id == latest.id)
+        .values(created_at=answered_at, **_assistant_fields(result))
+    )
+    conversation.updated_at = answered_at
+    db.commit()
+    return conversation_id
+
+
 def save_turn(
     db: Session,
     user_id: str,
@@ -198,16 +291,7 @@ def save_turn(
         started_at = datetime.now(timezone.utc)
         conversation.created_at = started_at
     else:
-        # La escritura toma un bloqueo incluso en SQLite. Si se borró durante
-        # la llamada al asistente, este turno tampoco debe quedar guardado.
-        conversation = db.scalar(
-            update(Conversation)
-            .where(Conversation.id == conversation_id, Conversation.user_id == user_id)
-            .values(updated_at=Conversation.updated_at)
-            .returning(Conversation)
-        )
-        if conversation is None:
-            raise ConversationNotFound
+        conversation = _lock_conversation(db, user_id, conversation_id)
         started_at = max(datetime.now(timezone.utc), _as_utc(conversation.updated_at) + timedelta(microseconds=1))
 
     ended_at = started_at + timedelta(microseconds=1)
@@ -220,11 +304,8 @@ def save_turn(
             Message(
                 conversation_id=stored_id,
                 role="assistant",
-                content=result.reply,
-                charts=[chart.model_dump(mode="json") for chart in result.charts],
-                tools_used=result.tools_used,
-                attachment=result.attachment.model_dump(mode="json") if result.attachment else None,
                 created_at=ended_at,
+                **_assistant_fields(result),
             ),
         ]
     )

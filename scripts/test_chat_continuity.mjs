@@ -87,3 +87,21 @@ for (const app of ["estudiantes", "admin"]) {
     assert.equal(fetchMock.mock.callCount(), 1);
   });
 }
+
+test("estudiantes: regeneration never creates a conversation after a stale ID", async (t) => {
+  const { requestChat } = await import("../apps/estudiantes/lib/chat-request.ts");
+  const fetchMock = t.mock.method(globalThis, "fetch", async (_, { body }) => {
+    assert.deepEqual(JSON.parse(body), {
+      messages: [{ role: "user", content: "Genera un Word" }],
+      conversation_id: "conversation-1",
+      regenerate: true,
+    });
+    return Response.json({ code: "conversation_not_found" }, { status: 404 });
+  });
+  const result = await requestChat(
+    "https://example.test/chat", "test-token", "Genera un Word",
+    "conversation-1", new AbortController().signal, assert.fail, true,
+  );
+  assert.equal(result.response.status, 404);
+  assert.equal(fetchMock.mock.callCount(), 1);
+});

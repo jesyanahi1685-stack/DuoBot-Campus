@@ -23,7 +23,18 @@ from app.auth import AuthError, authentication_required, current_profile, requir
 from app.billing import router as billing_router
 from app.chat import ChatRequest, ChatResponse, run_chat
 from app.config import settings
-from app.conversations import NOT_FOUND, ConversationNotFound, conversation_not_found, load_context, save_turn
+from app.conversations import (
+    NOT_FOUND,
+    ConversationNotFound,
+    RegenerationConflict,
+    RegenerationError,
+    conversation_not_found,
+    load_context,
+    load_regeneration,
+    regeneration_conflict,
+    replace_reply,
+    save_turn,
+)
 from app.conversations import router as conversations_router
 from app.db import get_db
 from app.guards import current_http_profile
@@ -85,6 +96,7 @@ app.add_middleware(
 app.include_router(billing_router)
 app.include_router(conversations_router)
 app.add_exception_handler(ConversationNotFound, conversation_not_found)
+app.add_exception_handler(RegenerationConflict, regeneration_conflict)
 app.add_exception_handler(AuthError, authentication_required)
 
 
@@ -107,7 +119,7 @@ def admin_ping(_: Profile = Depends(require_role("admin"))):
     "/chat",
     response_model=ChatResponse,
     response_model_exclude_unset=True,
-    responses={**NOT_FOUND, 429: {"model": QuotaExceeded}},
+    responses={**NOT_FOUND, 409: {"model": RegenerationError}, 429: {"model": QuotaExceeded}},
 )
 async def chat(
     req: ChatRequest,
@@ -124,8 +136,14 @@ async def chat(
 
     user_id = profile.user_id
     user_message = req.messages[-1]
+    regeneration = None
     if req.conversation_id is None:
         messages = [message.model_dump() for message in req.messages]
+    elif req.regenerate:
+        regeneration = await run_in_threadpool(
+            load_regeneration, db, user_id, req.conversation_id, user_message.content
+        )
+        messages = regeneration.messages
     else:
         messages = await run_in_threadpool(load_context, db, user_id, req.conversation_id)
         messages.append(user_message.model_dump())
@@ -135,9 +153,12 @@ async def chat(
     except Exception as exc:
         log.error("Fallo el flujo del chat: %s", type(exc).__name__)
         raise HTTPException(status_code=502, detail="No se pudo obtener respuesta del asistente") from None
-    conversation_id = await run_in_threadpool(
-        save_turn, db, user_id, req.conversation_id, req.messages[0].content, user_message.content, result
-    )
+    if regeneration is None:
+        conversation_id = await run_in_threadpool(
+            save_turn, db, user_id, req.conversation_id, req.messages[0].content, user_message.content, result
+        )
+    else:
+        conversation_id = await run_in_threadpool(replace_reply, db, user_id, regeneration, result)
     response = result.model_dump(exclude={"attachment"} if result.attachment is None else None)
     return ChatResponse(**response, quota=quota, conversation_id=conversation_id)
 
